@@ -100,18 +100,68 @@ class NemotronEngine:
         self.leveler = Leveler() if leveler else None
         self.name = model.name
 
+    def _runtime(self):
+        import os
+
+        d = self.model.path
+        encoder = d / "encoder.int8.onnx"
+        provider = os.environ.get(
+            "LIVE_SUBTITLES_PROVIDER", "cpu"
+        )
+
+        amd_encoder = os.environ.get(
+            "LIVE_SUBTITLES_AMD_ENCODER"
+        )
+
+        compatible = (
+            self.model.latency_ms == 160
+            and d.name ==
+            "sherpa-onnx-nemotron-3.5-asr-streaming-0.6b-160ms-int8-2026-06-11"
+        )
+
+        if amd_encoder and compatible:
+            from pathlib import Path
+
+            encoder = Path(amd_encoder)
+            provider = os.environ[
+                "LIVE_SUBTITLES_AMD_PROVIDER"
+            ]
+
+        return encoder, provider
+
+    @property
+    def backend_label(self):
+        encoder, provider = self._runtime()
+
+        if provider.startswith("directml:"):
+            if "mixed" in str(encoder):
+                return "AMD DirectML Mixed"
+            return "AMD DirectML FP32"
+
+        return "CPU"
+
     def load(self) -> None:
         import sherpa_onnx
+
+        encoder, provider = self._runtime()
+
+        if not encoder.is_file():
+            raise FileNotFoundError(encoder)
+
+        logger.info(
+            "ASR backend=%s provider=%s encoder=%s",
+            self.backend_label, provider, encoder
+        )
 
         d = self.model.path
         t = time.perf_counter()
         self.rec = sherpa_onnx.OnlineRecognizer.from_transducer(
             tokens=str(d / "tokens.txt"),
-            encoder=str(d / "encoder.int8.onnx"),
+            encoder=str(encoder),
             decoder=str(d / "decoder.int8.onnx"),
             joiner=str(d / "joiner.int8.onnx"),
             num_threads=self.threads,
-            provider=__import__("os").environ.get("LIVE_SUBTITLES_PROVIDER", "cpu"),
+            provider=provider,
             enable_endpoint_detection=False,
             decoding_method="greedy_search",
         )

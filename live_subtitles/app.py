@@ -99,7 +99,7 @@ class LiveController(QObject):
                 return
             if engine is None:
                 engine, punctuator = self._cpu_engine(gen)
-            self.engine_label = "GPU" if engine.__class__.__name__ == "UnifiedEngine" else "CPU"
+            self.engine_label = "GPU" if engine.__class__.__name__ == "UnifiedEngine" else getattr(engine, "backend_label", "CPU")
             if gen != self._gen:
                 getattr(engine, "close", lambda: None)()
                 return

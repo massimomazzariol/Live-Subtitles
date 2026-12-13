@@ -18,6 +18,7 @@ def main():
     parser.add_argument("wav", type=Path)
     parser.add_argument("--seconds", type=int, choices=range(1, 61), default=30, metavar="1..60")
     parser.add_argument("--language", default="auto")
+    parser.add_argument("--memory", action="store_true")
     args = parser.parse_args()
     with wave.open(str(args.wav)) as f:
         if f.getsampwidth() != 2:
@@ -34,6 +35,8 @@ def main():
     os.environ.setdefault("LIVE_SUBTITLES_VULKAN_MODEL", str(lab / "models/nemotron-3.5-asr-streaming-0.6b-f16.gguf"))
     os.environ.setdefault("LIVE_SUBTITLES_DIARIZATION", "1")
     os.environ["LIVE_SUBTITLES_VULKAN_LANGUAGE"] = args.language
+    if args.memory:
+        os.environ["LIVE_SUBTITLES_VOICE_MEMORY"] = "1"
     logging.basicConfig(level=logging.INFO)
     engine = ParakeetVulkanEngine()
     builder = SpeakerCaptionBuilder()

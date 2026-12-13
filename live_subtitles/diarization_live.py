@@ -67,23 +67,40 @@ class Timeline:
         self.active = []
         self.frontier = 0.0
         self.enabled = True
+        self.identities = None
+        self.revision = 0
 
-    def ingest(self, end, closed, active):
+    def ingest(self, end, closed, active, verified=None):
         with self.lock:
+            self.revision += 1
             self.frontier = end
             self.closed.extend(closed)
             self.closed = [s for s in self.closed if s[2] >= end - 60]
             self.active = active
+            if verified is None:
+                self.identities = None
+            else:
+                keys = {(k, x) for k, x, _ in self.closed + active}
+                ids = self.identities or {}
+                ids.update({(k, x): identity for k, x, identity in verified})
+                self.identities = {key: ids[key] for key in keys if key in ids}
 
     def disable(self):
         with self.lock:
             self.enabled = False
+            self.revision += 1
 
     def resolve(self, a, b):
         with self.lock:
             if not self.enabled:
                 return None
-            return choose_speaker(a, b, self.closed + self.active, self.frontier)
+            segments = [(k, x, y) for k, x, y in self.closed + self.active
+                        if x <= b + .12 and y >= a - .35]
+            slot = choose_speaker(a, b, segments, self.frontier)
+            if self.identities is None or slot is None:
+                return slot
+            turns = [(overlap(a, b, x, y), x) for k, x, y in segments if k == slot and x <= b]
+            return self.identities.get((slot, max(turns)[1])) if turns else None
 
 
 @dataclass
@@ -93,12 +110,14 @@ class TimedWord:
     end: float
     timeline: Timeline
     speaker: int | None = field(default=None, compare=False)
+    revision: int = field(default=-1, compare=False)
 
     def __str__(self):
         return self.text
 
     def resolve(self):
-        if self.speaker is None:
+        if self.revision != self.timeline.revision:
+            self.revision = self.timeline.revision
             self.speaker = self.timeline.resolve(self.start, self.end)
         return self.speaker
 
@@ -169,6 +188,14 @@ def _worker(dll, model, device, mode, inbox, outbox):
             finally:
                 free_segments(p)
 
+        memory = None
+        if os.environ.get("LIVE_SUBTITLES_VOICE_MEMORY") == "1":
+            try:
+                from .speaker_identity import VoiceMemory
+                memory = VoiceMemory()
+                outbox.put(("memory", "CAM++ ready"), timeout=1)
+            except Exception as exc:
+                outbox.put(("memory", f"CAM++ disabled: {exc}"), timeout=1)
         samples = 0
         while True:
             block = inbox.get()
@@ -178,7 +205,14 @@ def _worker(dll, model, device, mode, inbox, outbox):
             samples += x.size
             closed = read(feed, stream, x.ctypes.data_as(pcm), x.size, 0)
             opened = read(active, stream)
-            outbox.put(("data", samples / 16000, closed, opened), timeout=1)
+            verified = None
+            if memory:
+                try:
+                    verified = memory.feed(x, samples / 16000, closed, opened)
+                except Exception as exc:
+                    memory = None
+                    outbox.put(("memory", f"CAM++ disabled: {exc}"), timeout=1)
+            outbox.put(("data", samples / 16000, closed, opened, verified), timeout=1)
     except Exception as exc:
         try:
             outbox.put(("error", str(exc)), timeout=.5)
@@ -222,6 +256,8 @@ class Diarizer:
                     self.timeline.ingest(*item[1:])
                 elif item[0] == "ready":
                     log.info("DIAR_READY device=%s mode=%s", *item[1:])
+                elif item[0] == "memory":
+                    log.info("%s", item[1])
                 else:
                     self.fail(item[1])
                     return

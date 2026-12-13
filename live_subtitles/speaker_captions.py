@@ -5,15 +5,29 @@ from .diarization_live import ColoredLine, TimedWord
 
 
 class SpeakerCaptionBuilder(CaptionBuilder):
+    speaker_rows = speaker_labels = False
+    speaker_names = ""
+    clear_after_s = 4.
+
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)
         self.meta = []
         self.pending_meta = []
+        self.arrivals = []
+        self.expired = None
+
+    def _fresh(self, word):
+        return (not isinstance(word, TimedWord) or not self.expired or
+                word.timeline is not self.expired[0] or word.start > self.expired[1])
 
     def add(self, committed, pending, now):
         pending = pending.split() if isinstance(pending, str) else list(pending)
-        self.meta.extend(w if isinstance(w, TimedWord) else None for w in committed
-                         if not self.hide_fillers or not is_filler(str(w)))
+        committed = [w for w in committed if self._fresh(w)]
+        pending = [w for w in pending if self._fresh(w)]
+        for w in committed:
+            if not self.hide_fillers or not is_filler(str(w)):
+                self.meta.append(w if isinstance(w, TimedWord) else None)
+                self.arrivals.append(now)
         self.pending_meta = [w if isinstance(w, TimedWord) else None for w in pending
                              if not self.hide_fillers or not is_filler(str(w))]
         super().add([str(w) for w in committed], [str(w) for w in pending], now)
@@ -22,11 +36,76 @@ class SpeakerCaptionBuilder(CaptionBuilder):
         before = len(self.raw)
         super()._trim()
         del self.meta[:before - len(self.raw)]
+        del self.arrivals[:before - len(self.raw)]
 
     def clear(self):
         super().clear()
         self.meta.clear()
         self.pending_meta.clear()
+        self.arrivals.clear()
+        self.expired = None
+
+    def tick(self, now, clear_after_s):
+        self.clear_after_s = clear_after_s
+        if self.pending_meta and now - self.last_activity > clear_after_s:
+            tail = self.pending_meta[-1]
+            if tail is not None:
+                self.clear()
+                self.expired = tail.timeline, tail.start
+                return True
+        if self.speaker_rows and self.has_speakers():
+            groups = self._groups()
+            for entries in groups.values():
+                if now - entries[-1][2] > clear_after_s:
+                    self._retire(entries)
+        return super().tick(now, clear_after_s)
+
+    def _groups(self):
+        groups = {}
+        meta = self.meta + self.pending_meta
+        times = self.arrivals + [self.last_activity] * len(self.pending_meta)
+        for i, (word, text, when) in enumerate(zip(meta, self.shown + self.pending.split(), times)):
+            if when is None:
+                continue
+            speaker = word.resolve() if word is not None else None
+            row = groups.setdefault(speaker, [])
+            if row and when - row[-1][2] > self.clear_after_s:
+                self._retire(row)
+                row.clear()
+            row.append((i, text, when))
+        return groups
+
+    def _retire(self, entries):
+        # A later turn or a correction must never bring a scrolled-off word back.
+        for i, _, _ in entries:
+            if i < len(self.arrivals):
+                self.arrivals[i] = None
+
+    def _rows(self):
+        groups = self._groups()
+        names = self.speaker_names.split(",") if isinstance(self.speaker_names, str) else []
+        rows = []
+        for speaker, entries in groups.items():
+            label = ""
+            if self.speaker_labels and speaker is not None:
+                name = names[speaker].strip() if 0 <= speaker < len(names) else ""
+                label = (name or f"SPEAKER {speaker + 1}") + ": "
+                if not self._fits(label + entries[-1][1]):
+                    label = ""
+            start = len(entries) - 1
+            text = entries[-1][1]
+            while start:
+                prev = entries[start - 1][1]
+                if self._next_line([prev], text) or not self._fits(label + prev + " " + text):
+                    break
+                text = prev + " " + text
+                start -= 1
+            self._retire(entries[:start])
+            rows.append((entries[-1][0], speaker, ColoredLine([(label + text, speaker)])))
+        rows.sort()
+        for _, speaker, _ in rows[:-self.max_lines]:
+            self._retire(groups[speaker])
+        return [r[2] for r in sorted(rows[-self.max_lines:], key=lambda r: r[1] if r[1] is not None else -1)]
 
     def has_speakers(self):
         return any(w is not None for w in self.meta + self.pending_meta)
@@ -34,6 +113,8 @@ class SpeakerCaptionBuilder(CaptionBuilder):
     def display_lines(self):
         if not self.has_speakers():
             return super().display_lines()
+        if self.speaker_rows:
+            return self._rows()
         words = self.shown + self.pending.split()
         meta = self.meta + self.pending_meta
         # Guard against inconsistent state, never lose captions.

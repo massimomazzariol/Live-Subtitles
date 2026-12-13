@@ -19,6 +19,7 @@ def main():
     parser.add_argument("--seconds", type=int, choices=range(1, 61), default=30, metavar="1..60")
     parser.add_argument("--language", default="auto")
     parser.add_argument("--memory", action="store_true")
+    parser.add_argument("--rows", action="store_true")
     args = parser.parse_args()
     with wave.open(str(args.wav)) as f:
         if f.getsampwidth() != 2:
@@ -40,6 +41,7 @@ def main():
     logging.basicConfig(level=logging.INFO)
     engine = ParakeetVulkanEngine()
     builder = SpeakerCaptionBuilder()
+    builder.configure(speaker_rows=args.rows, speaker_labels=args.rows)
     print(f"LOCAL REPLAY {audio.size/16000:.2f}s, recording OFF", flush=True)
     costs = []
     words = []

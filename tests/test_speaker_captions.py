@@ -5,6 +5,32 @@ from live_subtitles.speaker_captions import SpeakerCaptionBuilder
 
 
 class SpeakerTest(unittest.TestCase):
+    def test_independent_rows(self):
+        t = Timeline()
+        t.ingest(9, [(0, 0, 1), (1, 1, 2), (0, 2, 3), (1, 3, 5), (0, 6, 8)], [])
+        b = SpeakerCaptionBuilder()
+        b.configure(speaker_rows=True, speaker_labels=True, speaker_names="Anna, Max", clear_after_s=2)
+        for i, word in enumerate(["Ich", "Nein!", "warte"]):
+            b.add([TimedWord(word, i+.1, i+.3, t)], [], i*.5)
+        self.assertEqual(b.display_lines(), ["Anna: Ich warte", "Max: Nein!"])
+        b.add([], [TimedWord("Jetzt", 3.2, 3.4, t)], 2.4)
+        self.assertEqual(b.display_lines(), ["Anna: Ich warte", "Max: Jetzt"])
+        b.tick(3.1, 2)
+        self.assertEqual(b.display_lines(), ["Max: Jetzt"])
+        b.add([TimedWord("Jetzt.", 3.2, 3.4, t), TimedWord("Neu", 6.1, 6.4, t)], [], 3.3)
+        self.assertEqual(b.display_lines(), ["Anna: Neu", "Max: Jetzt."])
+        b.tick(7, 2)
+        self.assertEqual(b.display_lines(), [])
+
+    def test_expired_pending_does_not_return(self):
+        t = Timeline()
+        b = SpeakerCaptionBuilder()
+        w = TimedWord("alt", 0, .2, t)
+        b.add([], [w], 0)
+        b.tick(5, 4)
+        b.add([w], [TimedWord("neu", 6, 6.2, t)], 6)
+        self.assertEqual(b.display_lines(), ["neu"])
+
     def test_tail_and_ambiguity(self):
         s = [(0,.22,3.51),(1,4.15,7.98),(0,8.59,11.40),(1,11.89,14.96)]
         for a,b,k in [(3.60,3.76,0),(7.92,8.16,1),(11.44,11.68,0),(14.80,15.12,1)]:

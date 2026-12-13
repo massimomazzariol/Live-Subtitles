@@ -417,6 +417,8 @@ class App(QObject):
     def _configure_builder(self) -> None:
         lay, ap = self.s.layout, self.s.appearance
         self.builder.configure(max_lines=lay.max_lines, max_chars=lay.max_chars, mode=lay.mode,
+                               speaker_rows=lay.speaker_rows, speaker_labels=lay.speaker_labels,
+                               speaker_names=lay.speaker_names, clear_after_s=lay.clear_after_s,
                                sentence_breaks=lay.sentence_breaks, hide_fillers=lay.hide_fillers,
                                fits=text_width_fn(ap, lay.width))
 

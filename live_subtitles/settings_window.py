@@ -176,6 +176,8 @@ class SettingsWindow(QWidget):
 
         if isinstance(widget, QCheckBox):
             widget.toggled.connect(store)
+        elif isinstance(widget, QLineEdit):
+            widget.textEdited.connect(store)
         elif isinstance(widget, (QSpinBox, QDoubleSpinBox)):
             widget.valueChanged.connect(store)
         elif isinstance(widget, QFontComboBox):
@@ -288,6 +290,11 @@ class SettingsWindow(QWidget):
         f.addRow("Clear after quiet", self._bind("clear", self._spin(1, 30, 0.5, 1, " s"), "layout", "clear_after_s"))
         f.addRow("", self._bind("sentence", QCheckBox("Start a new line after each sentence"), "layout", "sentence_breaks"))
         f.addRow("", self._bind("fillers", QCheckBox("Hide filler words (uh, um, er…)"), "layout", "hide_fillers"))
+        f.addRow("", self._bind("speaker_rows", QCheckBox("Independent speaker rows"), "layout", "speaker_rows"))
+        f.addRow("", self._bind("speaker_labels", QCheckBox("Label speaker rows"), "layout", "speaker_labels"))
+        names = QLineEdit()
+        names.setPlaceholderText("Speaker 1, Speaker 2, … (session order)")
+        f.addRow("Speaker names", self._bind("speaker_names", names, "layout", "speaker_names"))
         col.addWidget(g)
 
         g = QGroupBox("Overlay window")
@@ -614,6 +621,8 @@ class SettingsWindow(QWidget):
                 w.blockSignals(True)
                 if isinstance(w, QCheckBox):
                     w.setChecked(bool(value))
+                elif isinstance(w, QLineEdit):
+                    w.setText(value if isinstance(value, str) else "")
                 elif isinstance(w, (QSpinBox, QDoubleSpinBox)):
                     w.setValue(value)
                 elif isinstance(w, QFontComboBox):

@@ -82,6 +82,7 @@ class LoopbackCapture:
                 except Exception:
                     logger.exception("Error closing loopback stream")
                 self._stream = None
+            self._resampler = None
             if self._pa is not None:
                 self._pa.terminate()
                 self._pa = None

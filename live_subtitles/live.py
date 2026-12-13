@@ -32,10 +32,10 @@ class LiveRecognizer(threading.Thread):
         self.on_words = on_words
         self.on_ready = on_ready
         self.on_error = on_error
-        self._stop = threading.Event()
+        self._stopping = threading.Event()
 
     def stop(self) -> None:
-        self._stop.set()
+        self._stopping.set()
 
     def run(self) -> None:
         try:
@@ -57,7 +57,7 @@ class LiveRecognizer(threading.Thread):
         if self.on_ready:
             self.on_ready()
         last_diag = 0.0
-        while not self._stop.is_set():
+        while not self._stopping.is_set():
             try:
                 parts = [self.chunks.get(timeout=IDLE_POLL_S)]
                 while True:   # drain whatever else is waiting so decoding catches up in one go
@@ -92,6 +92,6 @@ class LiveRecognizer(threading.Thread):
             except queue.Empty:
                 updates = self.engine.process(None)
             for update in updates:
-                if self._stop.is_set():
+                if self._stopping.is_set():
                     break
                 self.on_words(*update)

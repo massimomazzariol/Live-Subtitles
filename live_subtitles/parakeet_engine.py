@@ -95,6 +95,9 @@ class ParakeetVulkanEngine:
         info = self.native.start(self.language)
         self.stream_open = True
         self._pending = []
+        self._emitted = None
+        self._quiet_samples = 0
+        self._open_word = False
         self.has_audio = False
         self.idle_fed = 0.0
 
@@ -110,6 +113,11 @@ class ParakeetVulkanEngine:
         committed = []
 
         for word in result["words"]:
+            # ABI 11 drains an open EOU word again at the next word boundary.
+            if self._emitted is not None:
+                previous, self._emitted = self._emitted, None
+                if (word["start"], word["w"]) == previous:
+                    continue
             value = TAG.sub("", word["w"]).strip()
 
             if value:
@@ -127,14 +135,18 @@ class ParakeetVulkanEngine:
 
         pending = []
 
-        if os.environ.get(
-            "LIVE_SUBTITLES_VULKAN_PENDING", "1"
-        ) == "1":
-            for word in result.get("pending", []):
-                value = TAG.sub("", word).strip()
-                details = result.get("pending_meta", {}).get("words", [])
-                detail = details[0] if details else None
-                pending.extend(self._timed(t, detail) for t in value.split())
+        details = result.get("pending_meta", {}).get("words", [])
+        eou = max((e["t"] for e in result.get("events", []) if e["type"] == "eou"), default=-1)
+        for i, word in enumerate(result.get("pending", [])):
+            detail = details[i] if i < len(details) else None
+            value = TAG.sub("", word).split()
+            if detail and (detail["start"], word) == self._emitted:
+                continue
+            if detail and detail["end"] <= eou:
+                self._emitted = (detail["start"], word)
+                committed.extend(self._timed(t, detail) for t in value)
+            elif os.environ.get("LIVE_SUBTITLES_VULKAN_PENDING", "1") == "1":
+                pending.extend(self._timed(t, detail) for t in value)
 
         if committed or pending != self._pending:
             updates.append(
@@ -142,6 +154,7 @@ class ParakeetVulkanEngine:
             )
 
         self._pending = pending
+        self._open_word = bool(result.get("pending")) and self._emitted is None
 
         if result.get("eou"):
             self.phrase += 1
@@ -188,6 +201,14 @@ class ParakeetVulkanEngine:
 
         return self._updates(result)
 
+    def _finish(self):
+        phrase = self.phrase
+        updates = self._updates(self.native.finalize())
+        self.native.stop()
+        self.stream_open = self.has_audio = False
+        self.phrase = phrase + 1
+        return updates
+
     def process(self, audio):
         if self.diarizer is not None:
             self.diarizer.poll()
@@ -211,16 +232,7 @@ class ParakeetVulkanEngine:
                 self.idle_fed += duration
 
             else:
-                updates.extend(
-                    self._updates(self.native.finalize())
-                )
-
-                self.native.stop()
-                self.stream_open = False
-                self.has_audio = False
-                self.phrase += 1
-
-                return updates
+                return self._finish()
 
         else:
             if audio.size == 0:
@@ -228,16 +240,21 @@ class ParakeetVulkanEngine:
 
             if not self.stream_open:
                 self._start_stream()
-
-            if self.leveler is not None:
-                audio = self.leveler.process(audio)
-
             self.has_audio = True
             self.idle_fed = 0.0
 
+        # Feed idle padding through the leveler too, draining its partial 20 ms frame.
+        if self.leveler is not None:
+            audio = self.leveler.process(audio)
         for offset in range(0, audio.size, STEP):
             piece = audio[offset:offset + STEP]
+            if not self.stream_open:
+                self._start_stream()
+            self.has_audio = True
             updates.extend(self._feed(piece))
+            self._quiet_samples = 0 if piece.any() else self._quiet_samples + piece.size
+            if self._open_word and self._quiet_samples >= round(FLUSH_SILENCE_S * SAMPLE_RATE):
+                updates.extend(self._finish())
 
         return updates
 

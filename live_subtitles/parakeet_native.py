@@ -115,3 +115,4 @@ class Parakeet:
         if self.ctx:
             self._free(self.ctx)
             self.ctx = None
+        self.dll_dir.close()

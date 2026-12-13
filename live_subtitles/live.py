@@ -7,6 +7,7 @@ very same code on a simulated clock.
 from __future__ import annotations
 
 import logging
+import time
 import queue
 import threading
 from typing import Callable
@@ -55,6 +56,7 @@ class LiveRecognizer(threading.Thread):
             self.chunks.get_nowait()
         if self.on_ready:
             self.on_ready()
+        last_diag = 0.0
         while not self._stop.is_set():
             try:
                 parts = [self.chunks.get(timeout=IDLE_POLL_S)]
@@ -63,7 +65,30 @@ class LiveRecognizer(threading.Thread):
                         parts.append(self.chunks.get_nowait())
                     except queue.Empty:
                         break
-                updates = self.engine.process(np.concatenate(parts))
+                audio = np.concatenate(parts)
+
+                started = time.perf_counter()
+                updates = self.engine.process(audio)
+                elapsed = time.perf_counter() - started
+
+                if getattr(
+                    self.engine, "backend_label", ""
+                ).startswith("AMD Vulkan"):
+
+                    now = time.monotonic()
+                    queued = self.chunks.qsize()
+
+                    if now - last_diag >= 5 or queued >= 10:
+                        logger.info(
+                            "VULKAN_QUEUE blocks=%d "
+                            "audio_ms=%.1f processing_ms=%.1f "
+                            "waiting_blocks=%d",
+                            len(parts),
+                            audio.size / 16,
+                            elapsed * 1000,
+                            queued
+                        )
+                        last_diag = now
             except queue.Empty:
                 updates = self.engine.process(None)
             for update in updates:

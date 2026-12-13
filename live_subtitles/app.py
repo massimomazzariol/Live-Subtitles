@@ -85,7 +85,17 @@ class LiveController(QObject):
         eng = self.s.engine
         try:
             engine, punctuator, note = None, None, ""
-            if eng.language == "en" and eng.recognizer in ("auto", "gpu"):
+            if os.environ.get("LIVE_SUBTITLES_VULKAN") == "1":
+                from .parakeet_engine import ParakeetVulkanEngine
+
+                self.state.emit(
+                    "loading",
+                    "Loading Nemotron on AMD Vulkan..."
+                )
+
+                engine = ParakeetVulkanEngine()
+
+            elif eng.language == "en" and eng.recognizer in ("auto", "gpu"):
                 try:
                     engine = self._gpu_engine(gen)
                 except Exception as exc:

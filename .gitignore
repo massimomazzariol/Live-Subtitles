@@ -15,3 +15,5 @@ desktop.ini
 /.venv-directml/
 /benchmark-results/
 /onnxruntime_profile__*.json
+
+/.venv-tts/

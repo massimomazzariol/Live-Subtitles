@@ -111,12 +111,13 @@ class TimedWord:
     timeline: Timeline
     speaker: int | None = field(default=None, compare=False)
     revision: int = field(default=-1, compare=False)
+    verified: bool = field(default=False, compare=False)
 
     def __str__(self):
         return self.text
 
     def resolve(self):
-        if self.revision != self.timeline.revision:
+        if not self.verified and self.revision != self.timeline.revision:
             self.revision = self.timeline.revision
             self.speaker = self.timeline.resolve(self.start, self.end)
         return self.speaker
@@ -137,7 +138,7 @@ class ColoredLine(str):
 
 def _worker(dll, model, device, mode, inbox, outbox):
     """Runs exclusively in the child process; native bindings match tested ABI 11."""
-    ctx = stream = None
+    ctx = stream = separator = None
     try:
         os.environ["PARAKEET_DEVICE"] = device
         handle = os.add_dll_directory(str(Path(dll).parent))
@@ -194,6 +195,9 @@ def _worker(dll, model, device, mode, inbox, outbox):
                 from .speaker_identity import VoiceMemory
                 memory = VoiceMemory()
                 outbox.put(("memory", "CAM++ ready"), timeout=1)
+                if os.environ.get("LIVE_SUBTITLES_OVERLAP") == "1":
+                    from .selective_overlap import SelectiveOverlap
+                    separator = SelectiveOverlap()
             except Exception as exc:
                 outbox.put(("memory", f"CAM++ disabled: {exc}"), timeout=1)
         samples = 0
@@ -213,6 +217,15 @@ def _worker(dll, model, device, mode, inbox, outbox):
                     memory = None
                     outbox.put(("memory", f"CAM++ disabled: {exc}"), timeout=1)
             outbox.put(("data", samples / 16000, closed, opened, verified), timeout=1)
+            if separator and memory:
+                try:
+                    tracks = separator.poll(memory, opened, samples / 16000)
+                    if tracks is not None:
+                        outbox.put(("overlap", tracks), timeout=.5)
+                except Exception as exc:
+                    separator.close()
+                    separator = None
+                    outbox.put(("memory", f"Overlap disabled: {exc}"), timeout=.5)
     except Exception as exc:
         try:
             outbox.put(("error", str(exc)), timeout=.5)
@@ -220,6 +233,8 @@ def _worker(dll, model, device, mode, inbox, outbox):
             pass
         raise
     finally:
+        if separator:
+            separator.close()
         if stream:
             free_stream(stream)
         if ctx:
@@ -229,6 +244,7 @@ def _worker(dll, model, device, mode, inbox, outbox):
 class Diarizer:
     def __init__(self, dll, model, device="Vulkan0", mode=3):
         self.timeline = Timeline()
+        self.tracks = []
         self.failed = False
         self.context = mp.get_context("spawn")
         self.inbox = self.context.Queue(maxsize=64)
@@ -258,6 +274,9 @@ class Diarizer:
                     log.info("DIAR_READY device=%s mode=%s", *item[1:])
                 elif item[0] == "memory":
                     log.info("%s", item[1])
+                elif item[0] == "overlap":
+                    self.tracks = item[1]
+                    log.info("OVERLAP verified_tracks=%d", len(self.tracks))
                 else:
                     self.fail(item[1])
                     return

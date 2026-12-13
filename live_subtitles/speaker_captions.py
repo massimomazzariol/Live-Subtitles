@@ -17,6 +17,12 @@ class SpeakerCaptionBuilder(CaptionBuilder):
         self.expired = None
 
     def _fresh(self, word):
+        if isinstance(word, TimedWord) and word.verified:
+            if not self.speaker_rows:
+                return False
+            if any(w is not None and w.start > word.end and w.resolve() == word.speaker
+                   for w in reversed(self.meta[-32:])):
+                return False
         return (not isinstance(word, TimedWord) or not self.expired or
                 word.timeline is not self.expired[0] or word.start > self.expired[1])
 

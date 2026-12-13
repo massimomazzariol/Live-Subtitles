@@ -20,6 +20,7 @@ def main():
     parser.add_argument("--language", default="auto")
     parser.add_argument("--memory", action="store_true")
     parser.add_argument("--rows", action="store_true")
+    parser.add_argument("--overlap", action="store_true")
     args = parser.parse_args()
     with wave.open(str(args.wav)) as f:
         if f.getsampwidth() != 2:
@@ -36,12 +37,14 @@ def main():
     os.environ.setdefault("LIVE_SUBTITLES_VULKAN_MODEL", str(lab / "models/nemotron-3.5-asr-streaming-0.6b-f16.gguf"))
     os.environ.setdefault("LIVE_SUBTITLES_DIARIZATION", "1")
     os.environ["LIVE_SUBTITLES_VULKAN_LANGUAGE"] = args.language
-    if args.memory:
+    if args.overlap:
+        os.environ["LIVE_SUBTITLES_OVERLAP"] = "1"
+    if args.memory or args.overlap:
         os.environ["LIVE_SUBTITLES_VOICE_MEMORY"] = "1"
     logging.basicConfig(level=logging.INFO)
     engine = ParakeetVulkanEngine()
     builder = SpeakerCaptionBuilder()
-    builder.configure(speaker_rows=args.rows, speaker_labels=args.rows)
+    builder.configure(speaker_rows=args.rows or args.overlap, speaker_labels=args.rows or args.overlap)
     print(f"LOCAL REPLAY {audio.size/16000:.2f}s, recording OFF", flush=True)
     costs = []
     words = []

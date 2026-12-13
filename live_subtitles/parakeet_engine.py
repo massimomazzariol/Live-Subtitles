@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import logging
+from collections import deque
 import os
 import re
 import threading
@@ -42,6 +43,7 @@ class ParakeetVulkanEngine:
         self.native = None
         self.locked = False
         self.diarizer = None
+        self.primary = deque(maxlen=128) if os.environ.get("LIVE_SUBTITLES_OVERLAP") == "1" else None
         self.stream_offset = 0.0
         self.stream_open = False
         self.has_audio = False
@@ -147,6 +149,17 @@ class ParakeetVulkanEngine:
                 committed.extend(self._timed(t, detail) for t in value)
             elif os.environ.get("LIVE_SUBTITLES_VULKAN_PENDING", "1") == "1":
                 pending.extend(self._timed(t, detail) for t in value)
+
+        if self.primary is not None and self.diarizer and not self.diarizer.failed:
+            self.primary.extend((w.text, w.start) for w in committed if isinstance(w, TimedWord))
+            if self.diarizer.tracks:
+                from .selective_overlap import novel
+                history = [*self.primary, *((w.text, w.start) for w in pending if isinstance(w, TimedWord))]
+                extra = novel(self.diarizer.tracks, history, self.samples / SAMPLE_RATE)
+                self.diarizer.tracks = []
+                logger.info("OVERLAP additional_words=%d", len(extra))
+                committed.extend(TimedWord(w, a, b, self.diarizer.timeline, speaker=k, verified=True)
+                                 for w, a, b, k in extra)
 
         if committed or pending != self._pending:
             updates.append(

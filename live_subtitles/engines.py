@@ -111,6 +111,7 @@ class NemotronEngine:
             decoder=str(d / "decoder.int8.onnx"),
             joiner=str(d / "joiner.int8.onnx"),
             num_threads=self.threads,
+            provider=__import__("os").environ.get("LIVE_SUBTITLES_PROVIDER", "cpu"),
             enable_endpoint_detection=False,
             decoding_method="greedy_search",
         )

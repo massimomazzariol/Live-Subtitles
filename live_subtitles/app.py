@@ -275,12 +275,42 @@ class App(QObject):
         self.builder.add(committed, pending, time.monotonic())
         self._show_lines()
 
+    def _speaker_note(self):
+        recognizer = self.live.recognizer
+
+        worker = getattr(recognizer, "speaker", None)
+
+        if worker is None or worker.stop_event.is_set():
+            return ""
+
+        speaker, timestamp = worker.latest
+
+        if time.monotonic() - timestamp > 1.5:
+            return ""
+
+        if speaker == 0:
+            return "Speaker unknown"
+
+        return f"Speaker {speaker} (experimental)"
+
     def _on_tick(self) -> None:
-        if self.builder.tick(time.monotonic(), self.s.layout.clear_after_s):
+        changed = self.builder.tick(
+            time.monotonic(), self.s.layout.clear_after_s
+        )
+
+        note_changed = (
+            self._speaker_note()
+            != getattr(self, "_last_speaker_note", "")
+        )
+
+        if changed or note_changed:
             self._show_lines()
 
     def _show_lines(self) -> None:
         lines = self.media.lines_now() if self.media.running else None
+        self._last_speaker_note = self._speaker_note()
+        speaker_note = self._last_speaker_note if lines is None else ""
+
         if lines is None:
             self.overlay.set_min_lines(0)
             lines = self.builder.display_lines()
@@ -288,7 +318,11 @@ class App(QObject):
             self.overlay.set_min_lines(3)
             lines = self._wrap(lines)
         self.overlay.set_lines(lines)
-        self.overlay.set_note(self.media.notice() if self.media.running else "")
+        media_note = self.media.notice() if self.media.running else ""
+
+        self.overlay.set_note(
+            " | ".join(x for x in (media_note, speaker_note) if x)
+        )
 
     def _on_media_tick(self) -> None:
         if self.media.active():

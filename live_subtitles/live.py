@@ -7,6 +7,7 @@ very same code on a simulated clock.
 from __future__ import annotations
 
 import logging
+import os
 import queue
 import threading
 from typing import Callable
@@ -32,6 +33,7 @@ class LiveRecognizer(threading.Thread):
         self.on_ready = on_ready
         self.on_error = on_error
         self._stop = threading.Event()
+        self.speaker = None
 
     def stop(self) -> None:
         self._stop.set()
@@ -44,6 +46,8 @@ class LiveRecognizer(threading.Thread):
             if self.on_error:
                 self.on_error(str(exc))
         finally:
+            if self.speaker is not None:
+                self.speaker.stop()
             close = getattr(self.engine, "close", None)
             if close:
                 close()
@@ -53,6 +57,11 @@ class LiveRecognizer(threading.Thread):
         # Drop audio that queued up while the model loaded; captions should start "now".
         while not self.chunks.empty():
             self.chunks.get_nowait()
+        if os.environ.get("LIVE_SUBTITLES_SPEAKER") == "1":
+            from .speaker import SpeakerWorker
+            self.speaker = SpeakerWorker()
+            self.speaker.start()
+
         if self.on_ready:
             self.on_ready()
         while not self._stop.is_set():
@@ -63,7 +72,12 @@ class LiveRecognizer(threading.Thread):
                         parts.append(self.chunks.get_nowait())
                     except queue.Empty:
                         break
-                updates = self.engine.process(np.concatenate(parts))
+                audio = np.concatenate(parts)
+
+                if self.speaker is not None:
+                    self.speaker.submit(audio)
+
+                updates = self.engine.process(audio)
             except queue.Empty:
                 updates = self.engine.process(None)
             for update in updates:

@@ -9,6 +9,8 @@ import time
 import numpy as np
 
 from .parakeet_native import Parakeet
+from .diarization_live import Diarizer, TimedWord
+from pathlib import Path
 from .engines import (
     SAMPLE_RATE,
     IDLE_POLL_S,
@@ -39,6 +41,8 @@ class ParakeetVulkanEngine:
         ) == "1" else None
         self.native = None
         self.locked = False
+        self.diarizer = None
+        self.stream_offset = 0.0
         self.stream_open = False
         self.has_audio = False
         self.idle_fed = 0.0
@@ -61,6 +65,18 @@ class ParakeetVulkanEngine:
                 "Vulkan0"
             )
 
+            if os.environ.get("LIVE_SUBTITLES_DIARIZATION") == "1":
+                try:
+                    model = Path(os.environ["LIVE_SUBTITLES_VULKAN_MODEL"]).with_name(
+                        "nemotron-3-diarization-f16.gguf")
+                    if not model.is_file():
+                        raise FileNotFoundError(model)
+                    self.diarizer = Diarizer(
+                        os.environ["LIVE_SUBTITLES_VULKAN_DLL"], model,
+                        os.environ.get("LIVE_SUBTITLES_DIAR_DEVICE", "Vulkan0"),
+                        int(os.environ.get("LIVE_SUBTITLES_DIAR_MODE", "3")))
+                except Exception:
+                    logger.exception("DIAR_DISABLED; ASR continues")
             self._start_stream()
 
             logger.info(
@@ -75,6 +91,7 @@ class ParakeetVulkanEngine:
             raise
 
     def _start_stream(self):
+        self.stream_offset = self.samples / SAMPLE_RATE
         info = self.native.start(self.language)
         self.stream_open = True
         self._pending = []
@@ -83,6 +100,12 @@ class ParakeetVulkanEngine:
 
         logger.info("VULKAN_STREAM %s", info)
 
+    def _timed(self, text, word):
+        if self.diarizer is None or self.diarizer.failed or not word:
+            return text
+        return TimedWord(text, self.stream_offset + float(word["start"]),
+                         self.stream_offset + float(word["end"]), self.diarizer.timeline)
+
     def _updates(self, result):
         committed = []
 
@@ -90,7 +113,7 @@ class ParakeetVulkanEngine:
             value = TAG.sub("", word["w"]).strip()
 
             if value:
-                committed.extend(value.split())
+                committed.extend(self._timed(t, word) for t in value.split())
 
         if os.environ.get("LIVE_SUBTITLES_VULKAN_TRACE") == "1":
             if result.get("text") or committed:
@@ -109,7 +132,9 @@ class ParakeetVulkanEngine:
         ) == "1":
             for word in result.get("pending", []):
                 value = TAG.sub("", word).strip()
-                pending.extend(value.split())
+                details = result.get("pending_meta", {}).get("words", [])
+                detail = details[0] if details else None
+                pending.extend(self._timed(t, detail) for t in value.split())
 
         if committed or pending != self._pending:
             updates.append(
@@ -126,7 +151,11 @@ class ParakeetVulkanEngine:
     def _feed(self, piece):
         started = time.perf_counter()
 
+        if self.diarizer is not None:
+            self.diarizer.submit(piece)
         result = self.native.feed(piece)
+        if self.diarizer is not None:
+            self.diarizer.poll()
 
         if os.environ.get(
             "LIVE_SUBTITLES_VULKAN_PENDING", "1"
@@ -160,6 +189,8 @@ class ParakeetVulkanEngine:
         return self._updates(result)
 
     def process(self, audio):
+        if self.diarizer is not None:
+            self.diarizer.poll()
         updates = []
 
         if audio is None:
@@ -219,7 +250,12 @@ class ParakeetVulkanEngine:
             self.stream_open = False
 
         finally:
+            if self.diarizer is not None:
+                try:
+                    self.diarizer.close()
+                except Exception:
+                    logger.exception("Diarization shutdown")
+                self.diarizer = None
             if self.locked:
                 self.locked = False
                 _NATIVE_LOCK.release()
-

@@ -18,7 +18,7 @@ from PySide6.QtWidgets import QApplication, QFileDialog
 from . import APP_NAME, DISPLAY_NAME, __version__, models
 from . import settings as settings_mod
 from .capture import LoopbackCapture, list_output_devices
-from .captions import CaptionBuilder
+from .speaker_captions import SpeakerCaptionBuilder
 from .hotkeys import HotkeyManager
 from .jobs import VIDEO_FILTER, JobsWindow
 from .engines import NemotronEngine
@@ -38,7 +38,7 @@ _instance_mutex = None
 class LiveController(QObject):
     """Starts/stops capture + recogniser off the UI thread. Signals arrive on the UI thread."""
 
-    words = Signal(list, list)
+    words = Signal(object, object)
     state = Signal(str, str)              # off | loading | live | error, detail
 
     def __init__(self, settings: settings_mod.Settings):
@@ -193,7 +193,7 @@ class App(QObject):
         self.qapp = qapp
         self.s = settings_mod.load()
         self.live = LiveController(self.s)
-        self.builder = CaptionBuilder()
+        self.builder = SpeakerCaptionBuilder()
         self.overlay = CaptionOverlay(self.s.appearance, self.s.layout)
         self.tray = Tray()
         self.hotkeys = HotkeyManager()
@@ -286,7 +286,7 @@ class App(QObject):
         self._show_lines()
 
     def _on_tick(self) -> None:
-        if self.builder.tick(time.monotonic(), self.s.layout.clear_after_s):
+        if self.builder.tick(time.monotonic(), self.s.layout.clear_after_s) or self.builder.has_speakers():
             self._show_lines()
 
     def _show_lines(self) -> None:

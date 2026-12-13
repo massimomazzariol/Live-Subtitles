@@ -11,6 +11,7 @@ from PySide6.QtCore import QPointF, QRectF, Qt
 from PySide6.QtGui import QColor, QFont, QFontMetricsF, QPainter, QPainterPath, QPen
 
 from .settings import Appearance
+from .diarization_live import PALETTE
 
 
 def color(value: str) -> QColor:
@@ -85,6 +86,7 @@ def _paint_lines(p: QPainter, rect: QRectF, lines: list[str], ap: Appearance, op
     last_baseline = rect.bottom() - margin - ap.padding_y - fm.descent() + shift_lines * step
     left, right = rect.left() + margin + ap.padding_x, rect.right() - margin - ap.padding_x
     glyphs = QPainterPath()
+    fills = []
     boxes: list[QRectF] = []
     for i, text in enumerate(texts):
         baseline = last_baseline - (len(texts) - 1 - i) * step
@@ -97,7 +99,23 @@ def _paint_lines(p: QPainter, rect: QRectF, lines: list[str], ap: Appearance, op
             x = right - w
         else:
             x = (left + right - w) / 2
-        glyphs.addText(QPointF(x, baseline), font, text)
+        runs = getattr(lines[i], "runs", None)
+        if runs is None:
+            path = QPainterPath()
+            path.addText(QPointF(x, baseline), font, text)
+            glyphs.addPath(path)
+            fills.append((path, ap.text_color))
+        else:
+            prefix = ""
+            for run, speaker in runs:
+                if ap.uppercase:
+                    run = run.upper()
+                path = QPainterPath()
+                path.addText(QPointF(x + fm.horizontalAdvance(prefix), baseline), font, run)
+                glyphs.addPath(path)
+                shade = PALETTE[speaker % len(PALETTE)] if speaker is not None else ap.text_color
+                fills.append((path, shade))
+                prefix += run + " "
         top = baseline - fm.ascent()
         boxes.append(QRectF(x - ap.padding_x, top - ap.padding_y, w + 2 * ap.padding_x,
                             fm.height() + 2 * ap.padding_y))
@@ -136,5 +154,6 @@ def _paint_lines(p: QPainter, rect: QRectF, lines: list[str], ap: Appearance, op
     if ap.outline_width > 0:
         p.strokePath(glyphs, QPen(color(ap.outline_color), ap.outline_width * 2, Qt.PenStyle.SolidLine,
                                   Qt.PenCapStyle.RoundCap, Qt.PenJoinStyle.RoundJoin))
-    p.fillPath(glyphs, color(ap.text_color))
+    for path, shade in fills:
+        p.fillPath(path, color(shade))
     p.restore()

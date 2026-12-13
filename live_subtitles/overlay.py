@@ -121,6 +121,9 @@ class CaptionOverlay(QWidget):
             self.update()
             return
         if lines == self.lines and not fading:
+            if [getattr(x, "runs", None) for x in lines] != [getattr(x, "runs", None) for x in self.lines]:
+                self.lines = list(lines)
+                self.update()
             return
         appearing = not self.lines or fading
         old = self.lines

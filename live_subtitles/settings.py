@@ -41,9 +41,6 @@ class Appearance:
 
 @dataclass
 class Layout:
-    speaker_rows: bool = False
-    speaker_labels: bool = False
-    speaker_names: str = ""
     max_lines: int = 2
     max_chars: int = 42                 # per line, the usual subtitle limit
     width: int = 1100                   # overlay width in px; text also wraps to it
@@ -55,6 +52,9 @@ class Layout:
     y: int | None = None
     locked: bool = False                # locked = click-through and not draggable
     visible: bool = True
+    speaker_rows: bool = False
+    speaker_labels: bool = False
+    speaker_names: str = ""
 
 
 @dataclass

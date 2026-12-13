@@ -5,6 +5,16 @@ from live_subtitles.speaker_captions import SpeakerCaptionBuilder
 
 
 class SpeakerTest(unittest.TestCase):
+    def test_neutral_tail(self):
+        t = Timeline()
+        t.ingest(.5, [], [(0, 0, .5)])
+        b = SpeakerCaptionBuilder()
+        b.configure(speaker_rows=True)
+        b.add([TimedWord("Ich", .1, .2, t)], [TimedWord("bin", .6, .7, t)], 1)
+        self.assertEqual(b.display_lines()[0].runs, (("Ich", 0), ("bin", None)))
+        t.ingest(1, [], [(0, 0, 1)])
+        self.assertEqual(b.display_lines()[0].runs, (("Ich bin", 0),))
+
     def test_independent_rows(self):
         t = Timeline()
         t.ingest(9, [(0, 0, 1), (1, 1, 2), (0, 2, 3), (1, 3, 5), (0, 6, 8)], [])

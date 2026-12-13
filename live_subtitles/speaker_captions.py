@@ -53,12 +53,14 @@ class SpeakerCaptionBuilder(CaptionBuilder):
                 self.clear()
                 self.expired = tail.timeline, tail.start
                 return True
+        changed = False
         if self.speaker_rows and self.has_speakers():
             groups = self._groups()
             for entries in groups.values():
                 if now - entries[-1][2] > clear_after_s:
                     self._retire(entries)
-        return super().tick(now, clear_after_s)
+                    changed = True
+        return super().tick(now, clear_after_s) or changed
 
     def _groups(self):
         groups = {}
@@ -103,6 +105,13 @@ class SpeakerCaptionBuilder(CaptionBuilder):
             self._retire(entries[:start])
             rows.append((entries[-1][0], speaker, ColoredLine([(label + text, speaker)])))
         rows.sort()
+        # Show a trailing fragment in neutral ink while Sortformer catches up.
+        if len(rows) >= 2 and rows[-1][1] is None:
+            i, speaker, line = rows[-2]
+            tail = groups[None]
+            if (tail[0][0] == i + 1 and tail[-1][2] - groups[speaker][-1][2] < .8
+                    and not self._next_line([line], rows[-1][2])):
+                rows[-2:] = [(rows[-1][0], speaker, ColoredLine(line.runs + rows[-1][2].runs))]
         for _, speaker, _ in rows[:-self.max_lines]:
             self._retire(groups[speaker])
         return [r[2] for r in sorted(rows[-self.max_lines:], key=lambda r: r[1] if r[1] is not None else -1)]

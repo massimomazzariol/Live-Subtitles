@@ -43,7 +43,22 @@ parser.add_argument(
     default="Alles hat ein Ende, nur die Wurst hat zwei"
 )
 
+parser.add_argument(
+    "--blank-penalty",
+    type=float,
+    default=0.0
+)
+
+parser.add_argument(
+    "--language",
+    choices=["de", "auto", "both"],
+    default="both"
+)
+
 args = parser.parse_args()
+
+if args.blank_penalty < 0:
+    parser.error("blank penalty must be non-negative")
 
 root = Path(os.environ["LOCALAPPDATA"]) / "Live-Subtitles-AMD" / "models"
 
@@ -75,6 +90,7 @@ rec = s.OnlineRecognizer.from_transducer(
     num_threads=4,
     enable_endpoint_detection=False,
     decoding_method="greedy_search",
+    blank_penalty=args.blank_penalty,
     provider=provider
 )
 
@@ -251,7 +267,13 @@ for case, samples in cases.items():
 
     reference = "" if case == "SILENCE" else args.reference
 
-    for language in ("de", "auto"):
+    languages = (
+        ("de", "auto")
+        if args.language == "both"
+        else (args.language,)
+    )
+
+    for language in languages:
 
         result = recognize(samples, language)
 
@@ -261,6 +283,8 @@ for case, samples in cases.items():
 
         row = {
             "backend": args.backend,
+            "blank_penalty": args.blank_penalty,
+            "sample": args.wav.stem,
             "case": case,
             "language": language,
             **metrics,
@@ -283,7 +307,10 @@ for case, samples in cases.items():
 output = project / "benchmark-results"
 output.mkdir(exist_ok=True)
 
-target = output / f"quality-{args.backend}-{args.wav.stem}.csv"
+target = output / (
+    f"penalty-{args.backend}-{args.wav.stem}-"
+    f"{args.language}-{args.blank_penalty:.2f}.csv"
+)
 
 with target.open(
     "w", encoding="utf-8-sig", newline=""
@@ -297,4 +324,3 @@ with target.open(
     writer.writerows(results)
 
 print("Results saved:", target)
-

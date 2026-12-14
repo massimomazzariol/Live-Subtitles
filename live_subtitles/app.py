@@ -129,12 +129,12 @@ class LiveController(QObject):
                     return
                 try:
                     capture.start()
+                    recognizer.start()
                 except Exception:
                     capture.stop()
                     getattr(engine, "close", lambda: None)()
                     raise
                 self.capture, self.recognizer = capture, recognizer
-                recognizer.start()
         except Exception as exc:
             logger.exception("Could not start live subtitles")
             if gen == self._gen:
@@ -309,6 +309,9 @@ class App(QObject):
         self._show_lines()
 
     def _on_tick(self) -> None:
+        capture = self.live.capture
+        if capture and capture.disconnected():
+            self.live._fail("Playback disconnected. Select an output and restart captions.")
         if self.builder.tick(time.monotonic(), self.s.layout.clear_after_s) or self.builder.has_speakers():
             self._show_lines()
 

@@ -28,4 +28,3 @@ class AcceptanceTests(unittest.TestCase):
         lag, score = correlate(np.pad(signal*.1,(800,100)),signal)
         self.assertAlmostEqual(lag,.05)
         self.assertAlmostEqual(score,1.)
-

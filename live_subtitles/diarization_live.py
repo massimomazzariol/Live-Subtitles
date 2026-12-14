@@ -61,7 +61,8 @@ def choose_speaker(a, b, segments, frontier):
 
 
 class Timeline:
-    def __init__(self):
+    def __init__(self, asr_delay=0.):
+        self.asr_delay = asr_delay
         self.lock = threading.Lock()
         self.closed = []
         self.active = []
@@ -104,6 +105,7 @@ class Timeline:
                 return None
             if (text, a) in self.confirmed:
                 return self.confirmed[text, a]
+            a, b = max(0., a - self.asr_delay), b - self.asr_delay
             segments = [(k, x, y) for k, x, y in self.closed + self.active
                         if x <= b + .12 and y >= a - .35]
             slot = choose_speaker(a, b, segments, self.frontier)
@@ -256,7 +258,8 @@ def _worker(dll, model, device, mode, inbox, outbox):
 
 class Diarizer:
     def __init__(self, dll, model, device="Vulkan0", mode=3):
-        self.timeline = Timeline()
+        # Nemotron emits words about three 80 ms frames late (bench.speaker_delay).
+        self.timeline = Timeline(asr_delay=.24)
         self.tracks = []
         self.failed = False
         self.context = mp.get_context("spawn")

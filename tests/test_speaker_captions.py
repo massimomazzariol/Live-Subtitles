@@ -5,6 +5,16 @@ from live_subtitles.speaker_captions import SpeakerCaptionBuilder
 
 
 class SpeakerTest(unittest.TestCase):
+    def test_vulkan_delayed_last_word_belongs_to_previous_turn(self):
+        t = Timeline(asr_delay=.24)
+        t.ingest(6, [(1, 1.7, 4.13), (0, 4.14, 4.89)], [])
+        word = TimedWord("sollst.", 4.08, 4.32, t)
+        self.assertEqual(word.resolve(), 1)
+        self.assertEqual(TimedWord("Nein", 4.56, 4.72, t).resolve(), 0)
+        self.assertEqual((word.start, word.end), (4.08, 4.32))
+        t.ingest(7, [(2, 3.8, 4.12)], [])
+        self.assertIsNone(word.resolve())
+
     def test_silent_commit_does_not_restart_expiry(self):
         t = Timeline()
         for rows in (False, True):

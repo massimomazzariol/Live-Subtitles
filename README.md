@@ -1,5 +1,27 @@
 # Live Subtitles
 
+## AMD Windows checkout
+
+On the configured RX 6900 XT machine run `./run_amd.ps1`. Quit the previous tray
+instance before changing profiles. The existing `run_vulkan.ps1` still honors the
+original environment variables. [AMD setup, architecture, replay and acceptance notes](AMD.md)
+describe the local models and experimental switches. The upstream instructions
+below cover the other backends.
+
+Local Vulkan measurements on 2026-12-14, German synthetic `holdout_mm_noise5.wav`,
+11.31 s plus two seconds of silence, 50 ms packets, 37 reference words.
+
+| Profile | Word error | Process P95 | Late packets | Diarization peak / final |
+|---|---:|---:|---:|---:|
+| Automatic language | 75.68% | 28.37 ms | 1/267 | 8 / 0 |
+| Automatic + experimental DPDFNet2 | 48.65% | 35.48 ms | 3/267 | 5 / 0 |
+| Automatic + CAM++ and overlap enabled, no auxiliary words | 75.68% | 28.08 ms | 1/267 | 17 / 0 |
+
+These are individual paced runs on one difficult sample. Process time excludes
+audio buffering, display and device latency. No real movie acceptance run yet.
+
+## Upstream overview
+
 Live captions for whatever Windows is playing (a stream, a film, a call, a game), drawn
 in a draggable, fully styleable overlay that disappears when nobody is talking. For the
 times there are no subtitles at all. It also writes real subtitle files (SRT, ASS,

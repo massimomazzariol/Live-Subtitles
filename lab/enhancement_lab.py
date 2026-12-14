@@ -25,7 +25,7 @@ def listen(p,x):
         f.setnchannels(1); f.setsampwidth(2); f.setframerate(RATE); f.writeframes(np.rint(y*32767).astype('<i2').tobytes())
 
 def sherpa():
-    stage=ROOT/'.native-amd'; handle=os.add_dll_directory(str(stage/'sherpa_onnx/lib')); sys.path.insert(0,str(stage))
+    stage=ROOT/os.environ.get("LIVE_SUBTITLES_SHERPA_STAGE", ".native-amd"); handle=os.add_dll_directory(str(stage/'sherpa_onnx/lib')); sys.path.insert(0,str(stage))
     import sherpa_onnx as s
     assert Path(s.__file__).is_relative_to(stage),s.__file__
     for name in ('OfflineSpeechDenoiser','OfflineSpeechDenoiserConfig','OfflineSpeechDenoiserModelConfig','OfflineSpeechDenoiserDpdfNetModelConfig'):

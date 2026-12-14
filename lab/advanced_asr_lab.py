@@ -127,7 +127,7 @@ def setup_backend(backend):
         os.environ['LIVE_SUBTITLES_VULKAN_LEVELER']='1'
         from live_subtitles.parakeet_engine import ParakeetVulkanEngine
         return ParakeetVulkanEngine,None
-    stage=ROOT/'.native-amd'; handle=os.add_dll_directory(str(stage/'sherpa_onnx/lib')); sys.path.insert(0,str(stage))
+    stage=ROOT/os.environ.get("LIVE_SUBTITLES_SHERPA_STAGE", ".native-amd"); handle=os.add_dll_directory(str(stage/'sherpa_onnx/lib')); sys.path.insert(0,str(stage))
     import sherpa_onnx
     assert sherpa_onnx.onnxruntime_version=='1.24.4' and Path(sherpa_onnx.__file__).is_relative_to(stage)
     cpu=ROOT/'config/ort-low-power.conf'

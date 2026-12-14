@@ -61,7 +61,7 @@ def main():
     if args.selftest: return selftest()
     import soxr
     # Use existing isolated native package if present, with CPU embedding inference.
-    stage=ROOT/'.native-amd'; dll_handle=None
+    stage=ROOT/os.environ.get("LIVE_SUBTITLES_SHERPA_STAGE", ".native-amd"); dll_handle=None
     if (stage/'sherpa_onnx'/'lib').is_dir():
         dll_handle=os.add_dll_directory(str(stage/'sherpa_onnx'/'lib'))
         sys.path.insert(0,str(stage))

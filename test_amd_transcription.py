@@ -9,7 +9,7 @@ from pathlib import Path
 import numpy as np
 
 project = Path(__file__).resolve().parent
-stage = project / ".native-amd"
+stage = project / os.environ.get("LIVE_SUBTITLES_SHERPA_STAGE", ".native-amd")
 
 dll_handle = os.add_dll_directory(
     str(stage / "sherpa_onnx" / "lib")

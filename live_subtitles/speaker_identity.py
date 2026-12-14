@@ -51,7 +51,7 @@ class Profiles:
 
 class VoiceMemory:
     def __init__(self):
-        stage = Path(__file__).resolve().parents[1] / ".native-amd"
+        stage = Path(__file__).resolve().parents[1] / os.environ.get("LIVE_SUBTITLES_SHERPA_STAGE", ".native-amd")
         self.handle = os.add_dll_directory(str(stage / "sherpa_onnx/lib"))
         sys.path.insert(0, str(stage))
         import sherpa_onnx as sherpa

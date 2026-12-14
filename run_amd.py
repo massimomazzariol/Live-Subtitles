@@ -19,7 +19,7 @@ parser.add_argument(
 args = parser.parse_args()
 
 project = Path(__file__).resolve().parent
-stage = project / ".native-amd"
+stage = project / os.environ.get("LIVE_SUBTITLES_SHERPA_STAGE", ".native-amd")
 
 root = (
     Path(os.environ["LOCALAPPDATA"])

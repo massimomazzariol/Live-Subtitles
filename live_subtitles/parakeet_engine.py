@@ -41,6 +41,7 @@ class ParakeetVulkanEngine:
             "LIVE_SUBTITLES_VULKAN_LEVELER", "1"
         ) == "1" else None
         self.native = None
+        self.enhancer = None
         self.locked = False
         self.diarizer = None
         self.primary = deque(maxlen=128) if os.environ.get("LIVE_SUBTITLES_OVERLAP") == "1" else None
@@ -67,6 +68,15 @@ class ParakeetVulkanEngine:
                 "Vulkan0"
             )
 
+            if os.environ.get("LIVE_SUBTITLES_ENHANCE") == "1":
+                try:
+                    from .enhancement import Enhancer
+                    model = Path(os.environ["LIVE_SUBTITLES_VULKAN_MODEL"]).with_name("dpdfnet2.onnx")
+                    self.enhancer = Enhancer(model)
+                    self.dry_leveler = Leveler() if self.leveler else None
+                    logger.info("DPDFNet2 ready")
+                except Exception:
+                    logger.exception("DPDFNet2 disabled, using original audio")
             if os.environ.get("LIVE_SUBTITLES_DIARIZATION") == "1":
                 try:
                     model = Path(os.environ["LIVE_SUBTITLES_VULKAN_MODEL"]).with_name(
@@ -174,11 +184,11 @@ class ParakeetVulkanEngine:
 
         return updates
 
-    def _feed(self, piece):
+    def _feed(self, piece, dry):
         started = time.perf_counter()
 
         if self.diarizer is not None:
-            self.diarizer.submit(piece)
+            self.diarizer.submit(dry)
         result = self.native.feed(piece)
         if self.diarizer is not None:
             self.diarizer.poll()
@@ -257,21 +267,29 @@ class ParakeetVulkanEngine:
             self.idle_fed = 0.0
 
         # Feed idle padding through the leveler too, draining its partial 20 ms frame.
+        if self.enhancer:
+            dry, audio = self.enhancer.push(audio)
+            if self.dry_leveler:
+                dry = self.dry_leveler.process(dry)
         if self.leveler is not None:
             audio = self.leveler.process(audio)
+        if not self.enhancer:
+            dry = audio
         for offset in range(0, audio.size, STEP):
             piece = audio[offset:offset + STEP]
             if not self.stream_open:
                 self._start_stream()
             self.has_audio = True
-            updates.extend(self._feed(piece))
-            self._quiet_samples = 0 if piece.any() else self._quiet_samples + piece.size
+            original = dry[offset:offset + STEP]
+            updates.extend(self._feed(piece, original))
+            self._quiet_samples = 0 if original.any() else self._quiet_samples + piece.size
             if self._open_word and self._quiet_samples >= round(FLUSH_SILENCE_S * SAMPLE_RATE):
                 updates.extend(self._finish())
 
         return updates
 
     def close(self):
+        self.enhancer = None
         try:
             if self.native is not None:
                 self.native.close()

@@ -87,7 +87,7 @@ def verify(memory, tracks, results, start, left, right):
     return accepted
 
 
-def novel(tracks, primary, now):
+def novel(tracks, primary, now, timeline=None):
     """Only add a distinct missing phrase when one track corroborates primary ASR."""
     def token(w):
         return re.sub(r"[^\w]", "", w.casefold())
@@ -100,10 +100,13 @@ def novel(tracks, primary, now):
     if any(now - row[-1][2] > 4 or row[-1][2] > now for row in tracks):
         return []
     for i, row in enumerate(tracks):
-        hits = sum(any(abs(a - t) < .5 and token(w) == token(text) for text, t in primary)
-                   for w, a, _, _ in tracks[1-i])
-        if hits >= 2 and not any(token(w) in tokens[i] and row[0][1]-.6 <= t <= row[-1][2]+.6
+        hits = {(text, t): speaker for w, a, _, speaker in tracks[1-i] for text, t in primary
+                if abs(a - t) < .5 and token(w) == token(text)}
+        if len({token(w) for w, _ in hits}) >= 2 and not any(
+                                 token(w) in tokens[i] and row[0][1]-.6 <= t <= row[-1][2]+.6
                                  for w, t in primary):
+            if timeline is not None:
+                timeline.confirm(hits)
             return row
     return []
 

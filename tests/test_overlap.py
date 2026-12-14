@@ -19,10 +19,19 @@ class OverlapTest(unittest.TestCase):
         self.assertIsNone(simultaneous(pair, 4, 3.75))
 
     def test_reconcile(self):
+        from live_subtitles.diarization_live import Timeline, TimedWord
+        from live_subtitles.speaker_captions import SpeakerCaptionBuilder
         a = [("Ich", 1, 1.2, 0), ("warte.", 1.3, 1.5, 0)]
         b = [("Nein", 1, 1.2, 1), ("stopp", 1.3, 1.5, 1)]
         primary = [("ich", 1.1), ("warte", 1.4)]
-        self.assertEqual(novel([a, b], primary, 4), b)
+        t = Timeline()
+        builder = SpeakerCaptionBuilder()
+        builder.configure(speaker_rows=True)
+        builder.add([TimedWord(w, x, x+.1, t) for w, x in primary], [], 2)
+        self.assertEqual(novel([a, b], primary, 4, t), b)
+        builder.add([TimedWord(w, x, y, t, speaker=k, verified=True) for w, x, y, k in b], [], 4)
+        self.assertEqual([line.runs for line in builder.display_lines()],
+                         [(("ich warte", 0),), (("Nein stopp", 1),)])
         self.assertEqual(novel([a, a], primary, 4), [])
         self.assertEqual(novel([a, b], primary + [("Nein!", 1)], 4), [])
         self.assertEqual(novel([a, b], primary, 6), [])

@@ -165,7 +165,7 @@ class ParakeetVulkanEngine:
             if self.diarizer.tracks:
                 from .selective_overlap import novel
                 history = [*self.primary, *((w.text, w.start) for w in pending if isinstance(w, TimedWord))]
-                extra = novel(self.diarizer.tracks, history, self.samples / SAMPLE_RATE)
+                extra = novel(self.diarizer.tracks, history, self.samples / SAMPLE_RATE, self.diarizer.timeline)
                 self.diarizer.tracks = []
                 logger.info("OVERLAP additional_words=%d", len(extra))
                 committed.extend(TimedWord(w, a, b, self.diarizer.timeline, speaker=k, verified=True)

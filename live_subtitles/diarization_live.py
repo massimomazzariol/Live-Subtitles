@@ -68,12 +68,15 @@ class Timeline:
         self.frontier = 0.0
         self.enabled = True
         self.identities = None
+        self.confirmed = {}
         self.revision = 0
 
     def ingest(self, end, closed, active, verified=None):
         with self.lock:
             self.revision += 1
             self.frontier = end
+            if self.confirmed:
+                self.confirmed = {key: k for key, k in self.confirmed.items() if key[1] >= end - 30}
             self.closed.extend(closed)
             self.closed = [s for s in self.closed if s[2] >= end - 60]
             self.active = active
@@ -90,10 +93,17 @@ class Timeline:
             self.enabled = False
             self.revision += 1
 
-    def resolve(self, a, b):
+    def confirm(self, matches):
+        with self.lock:
+            self.confirmed.update(matches)
+            self.revision += 1
+
+    def resolve(self, a, b, text=None):
         with self.lock:
             if not self.enabled:
                 return None
+            if (text, a) in self.confirmed:
+                return self.confirmed[text, a]
             segments = [(k, x, y) for k, x, y in self.closed + self.active
                         if x <= b + .12 and y >= a - .35]
             slot = choose_speaker(a, b, segments, self.frontier)
@@ -119,7 +129,7 @@ class TimedWord:
     def resolve(self):
         if not self.verified and self.revision != self.timeline.revision:
             self.revision = self.timeline.revision
-            self.speaker = self.timeline.resolve(self.start, self.end)
+            self.speaker = self.timeline.resolve(self.start, self.end, self.text)
         return self.speaker
 
 

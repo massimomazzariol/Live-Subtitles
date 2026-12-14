@@ -78,6 +78,9 @@ class LoopbackCapture:
             if self._stream is not None:
                 try:
                     self._stream.stop_stream()
+                except Exception:
+                    logger.exception("Error stopping loopback stream")
+                try:
                     self._stream.close()
                 except Exception:
                     logger.exception("Error closing loopback stream")

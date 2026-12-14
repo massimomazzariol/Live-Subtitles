@@ -38,7 +38,7 @@ _instance_mutex = None
 class LiveController(QObject):
     """Starts/stops capture + recogniser off the UI thread. Signals arrive on the UI thread."""
 
-    words = Signal(object, object)
+    words = Signal(int, object, object)
     state = Signal(str, str)              # off | loading | live | error, detail
 
     def __init__(self, settings: settings_mod.Settings):
@@ -118,7 +118,7 @@ class LiveController(QObject):
             where = note or self.engine_label         # device_label is known once capture starts
             recognizer = LiveRecognizer(
                 engine, capture.chunks,
-                on_words=lambda c, p, _phrase: gen == self._gen and self.words.emit(c, p),
+                on_words=lambda c, p, _phrase: gen == self._gen and self.words.emit(gen, c, p),
                 on_ready=lambda: gen == self._gen and self.state.emit(
                     "live", f"Listening to {capture.device_label}  ·  {where}"),
                 on_error=lambda m: gen == self._gen and self._fail(m),
@@ -127,7 +127,12 @@ class LiveController(QObject):
                 if gen != self._gen:
                     getattr(engine, "close", lambda: None)()
                     return
-                capture.start()
+                try:
+                    capture.start()
+                except Exception:
+                    capture.stop()
+                    getattr(engine, "close", lambda: None)()
+                    raise
                 self.capture, self.recognizer = capture, recognizer
                 recognizer.start()
         except Exception as exc:
@@ -296,7 +301,10 @@ class App(QObject):
         else:
             self.live.start()
 
-    def _on_words(self, committed: list, pending: list) -> None:
+    def _on_words(self, generation: int, committed: list, pending: list) -> None:
+        # A queued Qt event can arrive after stop or an audio-device restart.
+        if generation != self.live._gen or not self.live.running:
+            return
         self.builder.add(committed, pending, time.monotonic())
         self._show_lines()
 

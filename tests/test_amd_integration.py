@@ -9,6 +9,29 @@ from live_subtitles.enhancement import Enhancer
 
 
 class IntegrationTest(unittest.TestCase):
+    def test_old_generation_cannot_repopulate_overlay(self):
+        from live_subtitles.app import App
+        ui = Mock()
+        ui.live._gen = 2
+        ui.live.running = True
+        App._on_words(ui, 1, ["old"], [])
+        ui.builder.add.assert_not_called()
+        App._on_words(ui, 2, ["new"], [])
+        ui.builder.add.assert_called_once()
+
+    def test_resampler_release_after_device_failure(self):
+        from live_subtitles.capture import LoopbackCapture
+        import soxr
+        capture = LoopbackCapture()
+        capture._resampler = soxr.ResampleStream(48000, 16000, 1)
+        capture._callback(np.zeros((2400, 2), np.float32).tobytes(), 2400, None, 0)
+        stream = capture._stream = Mock()
+        stream.stop_stream.side_effect = OSError("disconnected")
+        with self.assertLogs("live_subtitles.capture", level="ERROR"):
+            capture.stop()
+        stream.close.assert_called_once()
+        self.assertIsNone(capture._resampler)
+
     def test_failure_drains_dry_audio(self):
         enhancer = Enhancer.__new__(Enhancer)
         enhancer.filter = Mock(side_effect=RuntimeError())

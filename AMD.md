@@ -1,5 +1,8 @@
 # Live Subtitles on AMD
 
+Use the first command for the final movie check. The remaining switches are optional experiments.
+[Acceptance evidence](ACCEPTANCE.md) covers the playback comparison and speaker timing change.
+
 Run from the existing Windows checkout. Exit the tray app before each launch.
 A second invocation opens the settings of the running instance.
 

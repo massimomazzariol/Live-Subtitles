@@ -2,7 +2,20 @@
 
 ## AMD Windows checkout
 
-On the configured RX 6900 XT machine run `./run_amd.ps1`. Quit the previous tray
+**Movie candidate** — run `.\run_amd.ps1` on the configured Windows machine.
+See [acceptance results and reproduction](ACCEPTANCE.md) for the 48-profile screening,
+real WASAPI playback, archived baselines, measured limits and local reports.
+
+| RX 6900 XT playback | WER | cpWER | Visible P95 |
+|---|---:|---:|---:|
+| Auto, mode 3, raw | 18.18% | 22.22% | 353 ms |
+| Auto, mode 3, DPDFNet2 | 19.19% | 19.19% | 378 ms |
+
+These are initial estimates. The corrected alignment run encountered a muted endpoint.
+The [verification notes](ACCEPTANCE.md) distinguish this failure from the completed one-hour
+callback replay. Use an audible Windows output for the movie.
+
+Quit the previous tray
 instance before changing profiles. The existing `run_vulkan.ps1` still honors the
 original environment variables. [AMD setup, architecture, replay and acceptance notes](AMD.md)
 describe the local models and experimental switches. The upstream instructions

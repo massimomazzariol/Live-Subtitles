@@ -1,4 +1,4 @@
-"""Run one stage at a time. Only 'desktop' and 'tray' play sound. All evidence is local."""
+"""Run one stage at a time. Desktop, calibrated and tray play sound. All evidence is local."""
 import argparse
 import os
 import subprocess
@@ -24,6 +24,7 @@ GROUPS = {
 def invoke(name, module, options, timeout, revision=None):
     OUT.mkdir(parents=True,exist_ok=True)
     env = os.environ.copy()
+    tested_revision = revision or subprocess.check_output(["git","rev-parse","HEAD"],cwd=ROOT,text=True).strip()
     started = time.monotonic()
     with tempfile.TemporaryDirectory(prefix="amd-check-") as tmp:
         paths = [str(ROOT)]
@@ -46,7 +47,7 @@ def invoke(name, module, options, timeout, revision=None):
         warnings = [s for s in text.splitlines() if any(x in s.lower() for x in
                     ("nanobind","leaked","warning","traceback","error:","disabled"))]
         save(OUT/(name+".status"),dict(exit=code, seconds=time.monotonic()-started,
-             revision=revision or subprocess.check_output(["git","rev-parse","HEAD"],cwd=ROOT,text=True).strip(),
+             revision=tested_revision,
              options=options,warnings=warnings))
         if code:
             raise RuntimeError(text[-1200:])
@@ -55,10 +56,12 @@ def invoke(name, module, options, timeout, revision=None):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("stage",choices=["screen","interviews","holdout","desktop","paced","soak","baseline",
-                                         "whisper","recheck","languages","tray","duet"])
+                                         "whisper","recheck","languages","tray","duet","calibrated"])
     parser.add_argument("--key",default=BASE)
     parser.add_argument("--seconds",type=int,default=3600)
     args = parser.parse_args()
+    if args.seconds <= 0:
+        parser.error("--seconds must be positive")
     if args.stage in ("screen","interviews","holdout"):
         if args.stage == "screen":
             invoke("screen","acceptance",[],1200)
@@ -85,9 +88,10 @@ def main():
     elif args.stage == "baseline":
         for rev in ("4e881aa","f01f3cf"):
             invoke(rev,"desktop_amd",["--cases","de_male_normal","de_female_short","holdout_de","--out",rev],120,rev)
-    elif args.stage == "desktop":
-        invoke("wasapi-"+args.key,"desktop_amd",["--wasapi","--key",args.key,"--cases",
-               "de_male_normal","de_female_short","holdout_de","--out","wasapi"],110)
+    elif args.stage in ("desktop","calibrated"):
+        stage = "wasapi" if args.stage=="desktop" else "calibrated"
+        invoke(stage+"-"+args.key,"desktop_amd",["--wasapi","--key",args.key,"--cases",
+               "de_male_normal","de_female_short","holdout_de","--out",stage],110)
     elif args.stage == "paced":
         invoke("paced-"+args.key,"desktop_amd",["--key",args.key,"--cases","de_male_normal",
                "de_female_short","holdout_de","--out","paced"],110)

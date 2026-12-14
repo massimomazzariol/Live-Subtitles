@@ -6,7 +6,7 @@ from unittest.mock import patch
 from bench.acceptance import fixture, matrix
 from bench.acceptance_metrics import cp_errors, der, distance, final_outcome
 from bench.acceptance_report import resources, rank, table
-from bench.desktop_amd import correlate
+from bench.desktop_amd import align_packets, correlate
 
 
 class AcceptanceTests(unittest.TestCase):
@@ -51,6 +51,11 @@ class AcceptanceTests(unittest.TestCase):
     def test_playback_alignment(self):
         signal = np.random.default_rng(42).standard_normal(3200)
         lag, score = correlate(np.pad(signal*.1,(800,100)),signal)
+        self.assertAlmostEqual(lag,.05)
+        self.assertAlmostEqual(score,1.)
+        # A partial leveler frame cannot move the next loopback packet.
+        packets = np.split(np.pad(signal,(800,100)),[979,1958,2448,3427])
+        lag, score = align_packets(packets,signal)
         self.assertAlmostEqual(lag,.05)
         self.assertAlmostEqual(score,1.)
 

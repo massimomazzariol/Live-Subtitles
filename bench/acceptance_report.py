@@ -64,6 +64,9 @@ def build():
               "4e881aa","f01f3cf","paced","wasapi","duet","soak-180","soak-3600"]
     groups = {g:{k:measure(g,k) for k in matrix() if (OUT/g/(k+".json")).exists()} for g in stages}
     status = {p.stem:load(p) for p in OUT.glob("*.status")}
+    playback = "calibrated" if any(OUT.glob("calibrated-*.status")) else "wasapi"
+    if playback == "calibrated":
+        groups["wasapi"] = {k:measure(playback,k) for k in (BASE,WET) if (OUT/playback/(k+".json")).exists()}
     checks = []
 
     def check(title, ok, detail):
@@ -80,13 +83,17 @@ def build():
             for k in keys:
                 s = groups[stage].get(k)
                 log = status.get(stage if stage in ("4e881aa","f01f3cf") else stage+"-"+k)
+                if stage == "wasapi":
+                    log = status.get(playback+"-"+k)
                 ok = None
                 if log and log["exit"]:
                     ok = False
                 elif s and log:
                     ok = healthy(s) and not log["warnings"]
                     if stage == "wasapi":
-                        ok &= bool(s["rendered"] and s["callbacks"] and s["screenshots"] and s["correlation"] > 0)
+                        ok &= bool(s["rendered"] and s["callbacks"] and s["screenshots"] and s.get("correlation",0) > 0)
+                        check("WASAPI · allineamento "+k,s.get("correlation",0) >= .8,
+                              f'correlazione {s.get("correlation",0):.3f}')
                     if stage.startswith("soak-"):
                         ok &= s["sent"] == int(stage.split("-")[1])*20 and abs(s["input_s"]-s["duration"]) < .1
                 check(stage+" · "+k,ok,str(log["warnings"][:2]) if log and log["warnings"] else "runtime")
@@ -138,7 +145,7 @@ def build():
     check("16 scene upstream",None,"Coppie WAV/JSON assenti")
     check("Cambio lingua spontaneo",None,"Solo cambi montati e sintetici")
     check("Film reale",None,"Valutazione soggettiva")
-    return dict(groups=groups,rank=rank(groups),checks=checks,status=status)
+    return dict(groups=groups,rank=rank(groups),checks=checks,status=status,playback=playback)
 
 
 def table(headers, rows):
@@ -211,4 +218,3 @@ if __name__ == "__main__":
     for row in report["checks"]:
         if row[0] != "PASS":
             print(*row)
-

@@ -99,6 +99,10 @@ def correlate(x, y):
     return lag/RATE, score
 
 
+def align_packets(packets, audio):
+    return correlate(np.concatenate(packets),audio[:RATE*7])
+
+
 def run(args):
     rows = configure(args.key)
     if not args.wasapi:
@@ -138,7 +142,8 @@ def run(args):
         if x is None and "play" in state and .3 < before-state["play"] < duration-.1:
             state["idle_during_feed"] += 1
         if capture and x is not None and engine.samples < RATE*10:
-            probe.append((engine.samples, x.copy()))
+            # Input is contiguous. engine.samples follows the leveler's buffered 20 ms frames.
+            probe.append(x.copy())
         updates = source(x)
         state["costs"].append(round(1000*(clock()-before), 3))
         d = engine.diarizer
@@ -317,10 +322,7 @@ def run(args):
     origin = state.get("play", start)
     offset = 0.
     if probe:
-        x = np.zeros(max(i+len(block) for i, block in probe), np.float32)
-        for i, block in probe:
-            x[i:i+len(block)] = block
-        offset, state["correlation"] = correlate(x, audio[:RATE*7])
+        offset, state["correlation"] = align_packets(probe, audio)
     state["offset"] = offset
     for frame in state["frames"]:
         frame[0] -= origin

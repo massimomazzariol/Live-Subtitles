@@ -5,11 +5,24 @@ import numpy as np
 from unittest.mock import patch
 from bench.acceptance import fixture, matrix
 from bench.acceptance_metrics import cp_errors, der, distance, final_outcome
-from bench.acceptance_report import healthy, resources, rank, table
+from bench.acceptance_report import BASE, WET, healthy, playback_stage, resources, rank, table
 from bench.desktop_amd import align_packets, correlate
 
 
 class AcceptanceTests(unittest.TestCase):
+    def test_audio_recheck_requires_two_aligned_runs_on_same_material(self):
+        state = dict(worker_exit=0,alive=False,errors=[],commits=5,drops=0,status_flags=0,
+                     queue_final=0,diar_final=0,idle_during_feed=0,correlation=.98,
+                     rendered=5,screenshots=["frame.png"],fixtures=["abc"])
+        runs = {BASE:state}
+        groups = {"audio-on":runs}
+        self.assertEqual(playback_stage(groups),"wasapi")
+        for change in (dict(correlation=.12),dict(fixtures=["other"]),dict(drops=1)):
+            runs[WET] = dict(state,**change)
+            self.assertEqual(playback_stage(groups),"wasapi")
+        runs[WET] = state
+        self.assertEqual(playback_stage(groups),"audio-on")
+
     def test_silent_worker_exit_is_not_a_playback_pass(self):
         state = dict(worker_exit=0,alive=False,errors=[],commits=0,drops=0,status_flags=0,
                      queue_final=0,diar_final=0,idle_during_feed=0)

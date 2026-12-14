@@ -46,11 +46,21 @@ def measure(stage, key):
     return result
 
 
+def playback_stage(groups):
+    pair = groups.get("audio-on",{})
+    if all(k in pair and healthy(pair[k]) and pair[k].get("correlation",0) >= .8
+           and pair[k]["rendered"] and pair[k]["screenshots"] for k in (BASE,WET)):
+        if pair[BASE]["fixtures"] == pair[WET]["fixtures"]:
+            return "audio-on"
+    return "wasapi"
+
+
 def rank(groups):
+    playback = playback_stage(groups)
     def score(key):
         screen = groups["screen"][key]
         # Compare only within the furthest common evaluation stage.
-        for i, stage in enumerate(("wasapi","human","interviews")):
+        for i, stage in enumerate((playback,"human","interviews")):
             if key in groups.get(stage,{}):
                 s = groups[stage][key]
                 return (i, s["wer"], s["der"], s["cpwer"], key)
@@ -72,6 +82,11 @@ def build():
         stages.append("calibrated")
         groups["calibrated"] = {k:measure("calibrated",k) for k in (BASE,WET)
                                 if (OUT/"calibrated"/(k+".json")).exists()}
+    if any(OUT.glob("audio-on-*.status")):
+        stages.append("audio-on")
+        groups["audio-on"] = {k:measure("audio-on",k) for k in (BASE,WET)
+                              if (OUT/"audio-on"/(k+".json")).exists()}
+    playback = playback_stage(groups)
     checks = []
 
     def check(title, ok, detail):
@@ -80,9 +95,10 @@ def build():
     check("Screening",len(groups["screen"]) == 48 and all(s["worker_exit"]==0 for s in groups["screen"].values()),
           f'{len(groups["screen"])}/48')
     for stage in stages[1:]:
-        timed = stage in ("4e881aa","f01f3cf","paced","wasapi","duet","calibrated") or stage.startswith("soak-")
+        device = stage in ("wasapi","calibrated","audio-on")
+        timed = device or stage in ("4e881aa","f01f3cf","paced","duet") or stage.startswith("soak-")
         if timed:
-            keys = [BASE,WET] if stage in ("paced","wasapi","calibrated") else [BASE]
+            keys = [BASE,WET] if device or stage=="paced" else [BASE]
             if stage=="duet":
                 keys = [BASE,"auto-3-raw-memory","auto-3-raw-overlap","de-3-raw-slot"]
             for k in keys:
@@ -93,7 +109,7 @@ def build():
                     ok = False
                 elif s and log:
                     ok = healthy(s) and not log["warnings"]
-                    if stage in ("wasapi","calibrated"):
+                    if device:
                         ok &= bool(s["rendered"] and s["callbacks"] and s["screenshots"] and s.get("correlation",0) > 0)
                         check(stage+" · allineamento "+k,s.get("correlation",0) >= .8,
                               f'correlazione {s.get("correlation",0):.3f}')
@@ -112,8 +128,8 @@ def build():
             a,b = groups[g][BASE],groups["new-"+g][BASE]
             check("cpWER · "+g,b["fixtures"]==a["fixtures"] and b["cpwer"]<=a["cpwer"] and b["wer"]<=a["wer"],
                   f'{a["cpwer"]} → {b["cpwer"]}%')
-    if BASE in groups["wasapi"]:
-        s = groups["wasapi"][BASE]
+    if BASE in groups[playback]:
+        s = groups[playback][BASE]
         for k in ("duplicates","stale","missing_final","false_speakers","unexpected_script","switches"):
             check("WASAPI · "+k,s[k]==0,str(s[k]))
     if BASE in groups["paced"] and BASE in groups["f01f3cf"]:
@@ -157,7 +173,7 @@ def build():
     for p in OUT.glob("*-blocked.json"):
         level = load(p)
         check(p.stem,None,f'volume {level["percent"]}%, mute {level["muted"]}, {level["db"]} dB')
-    return dict(groups=groups,rank=rank(groups),checks=checks,status=status)
+    return dict(groups=groups,rank=rank(groups),checks=checks,status=status,playback=playback)
 
 
 def table(headers, rows):
@@ -186,9 +202,14 @@ def render(data):
     <p>Profilo consigliato per la prova film · <strong>auto-3-raw-slot</strong> · <code>.\\run_amd.ps1</code></p>
     <p>Dati locali · <a href="report.json">JSON completo</a> · valori in percentuale e millisecondi.
     Un PASS di esecuzione indica che la prova si è conclusa. La qualità viene valutata separatamente.</p>"""
-    timed = [(stage+" "+k,s) for stage in ("4e881aa","f01f3cf","paced","wasapi","calibrated")
+    playback = data["playback"]
+    timed = [(stage+" "+k,s) for stage in ("audio-on","4e881aa","f01f3cf","paced","wasapi","calibrated")
              for k,s in g.get(stage,{}).items()]
-    if "calibrated" in g:
+    if playback=="audio-on":
+        page += ("<p><strong>Nuove misure WASAPI · audio-on</strong> con sonda corretta e audio attivo. "
+                 "La classifica e le latenze usano questa coppia. Le righe wasapi e calibrated conservano "
+                 "le prove precedenti con allineamento debole e uscita disattivata.</p>")
+    elif "calibrated" in g:
         page += ("<p>Le misure WASAPI iniziali hanno correlazione debole. Le ripetizioni con sonda corretta "
                  "sono indicate come calibrated. Consultare gli esiti e il livello del dispositivo.</p>")
     page += section("Dal primo invio audio alla pittura Qt",table(
@@ -199,7 +220,7 @@ def render(data):
     stimano la distanza dalla fine parola ASR alla prima pittura associata, con allineamento per correlazione.
     Non misurano il pannello fisico. Processo indica il costo di engine.process.</p>"""
     page += table("WASAPI|Evento|Parole|P50 / P95 / P99",
-                  ([k,n,s["latency_n"][n],times] for k,s in g["wasapi"].items() for n,times in s["latency"].items()))
+                  ([k,n,s["latency_n"][n],times] for k,s in g[playback].items() for n,times in s["latency"].items()))
     if (OUT/"tray.png").exists():
         page += '<img src="tray.png" alt="Overlay durante la prova della tray">'
     page += section("Durata · replay stereo 48 kHz con SOXR",table(
@@ -209,14 +230,22 @@ def render(data):
     page += table("Secondi|Memoria MiB|Campioni|Picco|Δ mediane",
                   ([s["duration"],k,r["n"],r["peak"],r.get("delta")] for stage in ("soak-180","soak-3600")
                    for s in g[stage].values() for k,r in s["resources"].items()))
-    page += section("Esiti",table("Stato|Prova|Dettaglio",data["checks"]))
+    checks = data["checks"]
+    if playback=="audio-on":
+        historical = ("wasapi ·","calibrated","WASAPI · segnale decodificabile")
+        page += section("Esiti attuali",table("Stato|Prova|Dettaglio",
+                        [row for row in checks if not row[1].startswith(historical)]))
+        page += section("Storico delle prove audio precedenti",table("Stato|Prova|Dettaglio",
+                        [row for row in checks if row[1].startswith(historical)]))
+    else:
+        page += section("Esiti",table("Stato|Prova|Dettaglio",checks))
     page += section("Classifica per livello di verifica","""<p>Prima le prove WASAPI, poi tedesco di verifica,
     intervista iniziale e infine solo screening. In ciascun gruppo contano WER, DER e cpWER del livello raggiunto.
     Solo screening ordinato per cpWER con penalità per identità ignote, WER e DER. Le prime quattro colonne
     numeriche riguardano il filtro iniziale. Wet indica DPDFNet2, overlap include CAM++.</p>""")
     page += table("#|Configurazione|WER|cpWER|DER|Ignote|WER intervista|WER verifica|WER WASAPI",
                   ([i,k,*(g["screen"][k][m] for m in ("wer","cpwer","der","unknown")),
-                    *(g[stage].get(k,{}).get("wer") for stage in ("interviews","human","wasapi"))]
+                    *(g[stage].get(k,{}).get("wer") for stage in ("interviews","human",playback))]
                    for i,k in enumerate(data["rank"],1)))
     page += section("Dettagli per gruppo",table(
         "Gruppo|Profilo|WER|cpWER|DER|Ignote|Voci extra|Cambi ID|Duplicati|Finali omessi|Finali diversi|Script inattesi|Ausiliarie",

@@ -8,12 +8,12 @@ real WASAPI playback, archived baselines, measured limits and local reports.
 
 | RX 6900 XT playback | WER | cpWER | Visible P95 |
 |---|---:|---:|---:|
-| Auto, mode 3, raw | 18.18% | 22.22% | 353 ms |
-| Auto, mode 3, DPDFNet2 | 19.19% | 19.19% | 378 ms |
+| Auto, mode 3, raw | 20.20% | 22.22% | 359 ms |
+| Auto, mode 3, DPDFNet2 | 19.19% | 21.21% | 430 ms |
 
-These are initial estimates. The corrected alignment run encountered a muted endpoint.
-The [verification notes](ACCEPTANCE.md) distinguish this failure from the completed one-hour
-callback replay. Use an audible Windows output for the movie.
+The corrected WASAPI rerun at 20% volume passed alignment for both profiles.
+DPDFNet2 reduced errors by one in 99 tokens and increased visible P95 by 71 ms.
+Visible latency is measured from the estimated ASR word end to Qt painting.
 
 Quit the previous tray
 instance before changing profiles. The existing `run_vulkan.ps1` still honors the

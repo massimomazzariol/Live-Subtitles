@@ -11,15 +11,21 @@ stays outside Git. Existing integration and checkpoint refs remain available.
 The stable path is WASAPI → SOXR → LiveRecognizer → levelled Nemotron Vulkan audio.
 Sortformer runs on the same timeline in a separate process. Timed words feed SpeakerCaptionBuilder
 and the existing Qt renderer. Auto language, pending words, mode 3, no denoiser, no voice memory
-and no separator produced the best playback WER and visible P95 of the two desktop finalists.
+and no separator produced the lower visible P95 of the two desktop finalists.
 The launcher preserves the user's existing stable appearance settings.
 
 | Playback, same 53 s playlist | WER | cpWER | DER | Process P95 | Visible P95 | Peak queued packets |
 |---|---:|---:|---:|---:|---:|---:|
-| Stable | 18.18% | 22.22% | 15.24% | 28.35 ms | 353.27 ms | 2 |
-| DPDFNet2 | 19.19% | 19.19% | 14.51% | 35.83 ms | 377.50 ms | 3 |
+| Stable | 20.20% | 22.22% | 15.08% | 28.70 ms | 359.27 ms | 2 |
+| DPDFNet2 | 19.19% | 21.21% | 15.12% | 36.15 ms | 430.32 ms | 4 |
 
-Only one run per desktop condition. The WER difference is one edit in 99 reference tokens.
+The audio-on rerun used the corrected probe at 20% system volume on the same fixtures.
+Both runs reached 0.981 correlation, 1,125 callbacks, zero dropped blocks and exit 0.
+One aligned run per condition leaves a WER difference of one edit in 99 reference tokens.
+DPDFNet2 ranks first by playback WER. Stable remains the movie candidate given the 71 ms
+visible P95 advantage, smaller queue and mixed enhancement results across scenarios.
+Reproduce the pair with `python -m bench.campaign audio-on` and the same command with
+`--key auto-3-wet-slot`. The report selects the pair together only after alignment checks.
 Enhancement improved speaker-aware error in this pair. It also helped the combined difficult
 synthetic group (47.75 → 34.23% WER across overlap, noise and echo), but hurt interview tuning
 (11.36 → 13.64%) and rapid turns (12.12 → 15.15%). Keep it optional.
@@ -100,14 +106,14 @@ after changes to the benchmark and report only. Later runs record HEAD at launch
 3. **Playback.** PyAudioWPatch writes to LG HDR 4K (AMD) while the real loopback receives stereo
    at 48 kHz. Capture stores no raw device recording. The driver records changed frames after Qt paint
    and grabs only the overlay widget. The separate tray test uses App.run with temporary roaming settings.
-   First visible text came 1003.1 ms after the first playback write. Visible, pending, confirmed and
+   First visible text came 999.6 ms after the first playback write. Visible, pending, confirmed and
    attributed latencies measure the first matching painted token after alignment to its ASR end time,
-   with 95/64/95/93 observations. Repeated text and native word timing can bias estimates.
+   with 94/67/94/93 observations. Repeated text and native word timing can bias estimates.
    Correlation on the first seven seconds was weak (~0.12 raw). The original probe indexed input
    using the leveler's output frame counter. The corrected probe concatenates contiguous packets.
-   Both repeats reached 0.981 correlation but returned zero words. The short diagnostic measured
+   Both earlier muted repeats reached 0.981 correlation but returned zero words. The short diagnostic measured
    −119 dBFS RMS. Windows subsequently reported mute and volume 0% (−96 dB). No volume change
-   was made. These repeat runs failed and the original playback latency estimates are provisional.
+   was made by the runner. These failures remain in the history. The audio-on pair supersedes them.
    The runner now checks for mute before playback and rejects a speech run with zero commits.
    Publisher phrase endpoints are independent but coarse and may include silence. No scanout,
    acoustic microphone, spontaneous code switching or real movie measurement is claimed.

@@ -1,4 +1,4 @@
-"""Run one stage at a time. Desktop, calibrated and tray play sound. All evidence is local."""
+"""Run one stage at a time. Desktop, calibrated, audio-on and tray play sound. All evidence is local."""
 import argparse
 import os
 import subprocess
@@ -56,13 +56,13 @@ def invoke(name, module, options, timeout, revision=None):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("stage",choices=["screen","interviews","holdout","desktop","paced","soak","baseline",
-                                         "whisper","recheck","languages","tray","duet","duet-de","calibrated"])
+                                         "whisper","recheck","languages","tray","duet","duet-de","calibrated","audio-on"])
     parser.add_argument("--key",default=BASE)
     parser.add_argument("--seconds",type=int,default=3600)
     args = parser.parse_args()
     if args.seconds <= 0:
         parser.error("--seconds must be positive")
-    if args.stage in ("tray","desktop","calibrated"):
+    if args.stage in ("tray","desktop","calibrated","audio-on"):
         from bench.endpoint import output_level
         level = output_level()
         print("Default playback endpoint",level,flush=True)
@@ -96,8 +96,8 @@ def main():
     elif args.stage == "baseline":
         for rev in ("4e881aa","f01f3cf"):
             invoke(rev,"desktop_amd",["--cases","de_male_normal","de_female_short","holdout_de","--out",rev],120,rev)
-    elif args.stage in ("desktop","calibrated"):
-        stage = "wasapi" if args.stage=="desktop" else "calibrated"
+    elif args.stage in ("desktop","calibrated","audio-on"):
+        stage = "wasapi" if args.stage=="desktop" else args.stage
         invoke(stage+"-"+args.key,"desktop_amd",["--wasapi","--key",args.key,"--cases",
                "de_male_normal","de_female_short","holdout_de","--out",stage],110)
     elif args.stage == "paced":

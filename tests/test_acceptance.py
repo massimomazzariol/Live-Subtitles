@@ -5,11 +5,27 @@ import numpy as np
 from unittest.mock import patch
 from bench.acceptance import fixture, matrix
 from bench.acceptance_metrics import cp_errors, der, distance, final_outcome
-from bench.acceptance_report import resources, rank, table
+from bench.acceptance_report import healthy, resources, rank, table
 from bench.desktop_amd import align_packets, correlate
 
 
 class AcceptanceTests(unittest.TestCase):
+    def test_silent_worker_exit_is_not_a_playback_pass(self):
+        state = dict(worker_exit=0,alive=False,errors=[],commits=0,drops=0,status_flags=0,
+                     queue_final=0,diar_final=0,idle_during_feed=0)
+        self.assertFalse(healthy(state))
+        self.assertTrue(healthy(dict(state,commits=1)))
+        self.assertFalse(healthy(dict(state,commits=1,drops=1)))
+
+    def test_mute_blocks_playback(self):
+        from bench.campaign import main
+        with patch("sys.argv",["campaign","desktop"]), patch("bench.campaign.invoke") as run, \
+                patch("bench.endpoint.output_level",return_value=dict(muted=True,percent=60)), \
+                patch("bench.campaign.save"), patch("builtins.print"):
+            with self.assertRaisesRegex(SystemExit,"BLOCKED"):
+                main()
+            run.assert_not_called()
+
     def test_final_edit(self):
         for expected, heard in (("deleted","a"),("substituted","ac"),("extra_tail","abc"),
                                 ("matched","ab"),("deleted","")):

@@ -26,12 +26,16 @@ def measure(stage, key):
     result = summary(raw) if not stage.startswith("soak-") else dict(key=key)
     for k in ("duration","worker_exit","queue_peak","queue_final","diar_peak","diar_final","drops",
               "callbacks","status_flags","idle_during_feed","startup","shutdown","alive","cpu","input_s",
-              "offset","correlation","resource_errors","errors","screenshots","simulated_callback","sent"):
+              "offset","correlation","probe_rms_dbfs","probe_peak","resource_errors","errors","screenshots",
+              "simulated_callback","sent"):
         if k in raw:
             result[k] = raw[k]
     result["fixtures"] = [c["sha256"] for c in raw["cases"]]
     if "samples" in raw:
         result.update(resources=resources(raw["samples"]), stale=len(raw["stale"]), commits=len(raw["words"]))
+        if stage == "duet":
+            # Known Latin-script regression in German overlap. Never filter application output.
+            result["known_hu"] = " ".join(w[0].casefold() for w in raw["words"]).count("ez egy tulajdon")
         if stage.startswith("soak-"):
             result["process"] = percentiles(raw["costs"])
             result["visible"] = percentiles([r["visible"] for r in raw["latency"] if "visible" in r])
@@ -64,9 +68,10 @@ def build():
               "4e881aa","f01f3cf","paced","wasapi","duet","soak-180","soak-3600"]
     groups = {g:{k:measure(g,k) for k in matrix() if (OUT/g/(k+".json")).exists()} for g in stages}
     status = {p.stem:load(p) for p in OUT.glob("*.status")}
-    playback = "calibrated" if any(OUT.glob("calibrated-*.status")) else "wasapi"
-    if playback == "calibrated":
-        groups["wasapi"] = {k:measure(playback,k) for k in (BASE,WET) if (OUT/playback/(k+".json")).exists()}
+    if any(OUT.glob("calibrated-*.status")):
+        stages.append("calibrated")
+        groups["calibrated"] = {k:measure("calibrated",k) for k in (BASE,WET)
+                                if (OUT/"calibrated"/(k+".json")).exists()}
     checks = []
 
     def check(title, ok, detail):
@@ -75,24 +80,22 @@ def build():
     check("Screening",len(groups["screen"]) == 48 and all(s["worker_exit"]==0 for s in groups["screen"].values()),
           f'{len(groups["screen"])}/48')
     for stage in stages[1:]:
-        timed = stage in ("4e881aa","f01f3cf","paced","wasapi","duet") or stage.startswith("soak-")
+        timed = stage in ("4e881aa","f01f3cf","paced","wasapi","duet","calibrated") or stage.startswith("soak-")
         if timed:
-            keys = [BASE,WET] if stage in ("paced","wasapi") else [BASE]
+            keys = [BASE,WET] if stage in ("paced","wasapi","calibrated") else [BASE]
             if stage=="duet":
-                keys = [BASE,"auto-3-raw-memory","auto-3-raw-overlap"]
+                keys = [BASE,"auto-3-raw-memory","auto-3-raw-overlap","de-3-raw-slot"]
             for k in keys:
                 s = groups[stage].get(k)
                 log = status.get(stage if stage in ("4e881aa","f01f3cf") else stage+"-"+k)
-                if stage == "wasapi":
-                    log = status.get(playback+"-"+k)
                 ok = None
                 if log and log["exit"]:
                     ok = False
                 elif s and log:
                     ok = healthy(s) and not log["warnings"]
-                    if stage == "wasapi":
+                    if stage in ("wasapi","calibrated"):
                         ok &= bool(s["rendered"] and s["callbacks"] and s["screenshots"] and s.get("correlation",0) > 0)
-                        check("WASAPI · allineamento "+k,s.get("correlation",0) >= .8,
+                        check(stage+" · allineamento "+k,s.get("correlation",0) >= .8,
                               f'correlazione {s.get("correlation",0):.3f}')
                     if stage.startswith("soak-"):
                         ok &= s["sent"] == int(stage.split("-")[1])*20 and abs(s["input_s"]-s["duration"]) < .1
@@ -141,11 +144,20 @@ def build():
             elif b["name"].endswith("_single"):
                 check(b["name"]+" · nessuna aggiunta",not b["auxiliary"] and not b["false_speakers"],
                       f'parole ausiliarie {b["auxiliary"]}')
+    for k,s in groups["duet"].items():
+        check("Duetto tedesco · "+k,not s["known_hu"],f'intrusioni ungheresi note {s["known_hu"]}')
     check("Separazione verificata su film",None,"Nessun beneficio dimostrato")
     check("16 scene upstream",None,"Coppie WAV/JSON assenti")
     check("Cambio lingua spontaneo",None,"Solo cambi montati e sintetici")
     check("Film reale",None,"Valutazione soggettiva")
-    return dict(groups=groups,rank=rank(groups),checks=checks,status=status,playback=playback)
+    if (OUT/"level-probe"/(BASE+".json")).exists():
+        probe = measure("level-probe",BASE)
+        groups["level-probe"] = {BASE:probe}
+        check("WASAPI · segnale decodificabile",healthy(probe),f'{probe["probe_rms_dbfs"]:.1f} dBFS')
+    for p in OUT.glob("*-blocked.json"):
+        level = load(p)
+        check(p.stem,None,f'volume {level["percent"]}%, mute {level["muted"]}, {level["db"]} dB')
+    return dict(groups=groups,rank=rank(groups),checks=checks,status=status)
 
 
 def table(headers, rows):
@@ -174,7 +186,11 @@ def render(data):
     <p>Profilo consigliato per la prova film · <strong>auto-3-raw-slot</strong> · <code>.\\run_amd.ps1</code></p>
     <p>Dati locali · <a href="report.json">JSON completo</a> · valori in percentuale e millisecondi.
     Un PASS di esecuzione indica che la prova si è conclusa. La qualità viene valutata separatamente.</p>"""
-    timed = [(stage+" "+k,s) for stage in ("4e881aa","f01f3cf","paced","wasapi") for k,s in g[stage].items()]
+    timed = [(stage+" "+k,s) for stage in ("4e881aa","f01f3cf","paced","wasapi","calibrated")
+             for k,s in g.get(stage,{}).items()]
+    if "calibrated" in g:
+        page += ("<p>Le misure WASAPI iniziali hanno correlazione debole. Le ripetizioni con sonda corretta "
+                 "sono indicate come calibrated. Consultare gli esiti e il livello del dispositivo.</p>")
     page += section("Dal primo invio audio alla pittura Qt",table(
         "Prova|WER|cpWER|DER|Prima parola|Visibile P50/95/99|Processo P95|Picco coda|Persi",
         ([label,s["wer"],s["cpwer"],s["der"],s["first_ms"],s["latency"]["visible"],

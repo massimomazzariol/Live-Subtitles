@@ -56,12 +56,19 @@ def invoke(name, module, options, timeout, revision=None):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("stage",choices=["screen","interviews","holdout","desktop","paced","soak","baseline",
-                                         "whisper","recheck","languages","tray","duet","calibrated"])
+                                         "whisper","recheck","languages","tray","duet","duet-de","calibrated"])
     parser.add_argument("--key",default=BASE)
     parser.add_argument("--seconds",type=int,default=3600)
     args = parser.parse_args()
     if args.seconds <= 0:
         parser.error("--seconds must be positive")
+    if args.stage in ("tray","desktop","calibrated"):
+        from bench.endpoint import output_level
+        level = output_level()
+        print("Default playback endpoint",level,flush=True)
+        if level["muted"] or level["percent"] == 0:
+            save(OUT/(args.stage+"-blocked.json"),level)
+            raise SystemExit("BLOCKED: output muted or at zero. No playback attempted.")
     if args.stage in ("screen","interviews","holdout"):
         if args.stage == "screen":
             invoke("screen","acceptance",[],1200)
@@ -72,8 +79,9 @@ def main():
             for name, cases in GROUPS.items():
                 invoke(name,"acceptance",["--keys",*FINALISTS,"--cases",*cases,"--out",name],300)
         return
-    if args.stage == "duet":
-        for key in (BASE,"auto-3-raw-memory","auto-3-raw-overlap"):
+    if args.stage in ("duet","duet-de"):
+        keys = [BASE,"auto-3-raw-memory","auto-3-raw-overlap","de-3-raw-slot"]
+        for key in (keys if args.stage == "duet" else keys[-1:]):
             invoke("duet-"+key,"desktop_amd",["--key",key,"--cases","holdout_mm","duet_holdout_mm_equal",
                    "duet_holdout_single","holdout_ff","duet_holdout_ff_equal","--out","duet"],115)
     elif args.stage == "tray":

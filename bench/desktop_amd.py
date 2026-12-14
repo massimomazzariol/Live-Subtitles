@@ -323,6 +323,11 @@ def run(args):
     offset = 0.
     if probe:
         offset, state["correlation"] = align_packets(probe, audio)
+        samples = np.concatenate(probe)
+        state["probe_rms_dbfs"] = float(20*np.log10(max(1e-10,np.sqrt(np.mean(samples**2)))))
+        state["probe_peak"] = float(np.max(np.abs(samples)))
+        if not commits and any(c["ref"] for c in cases):
+            state["errors"].append("no committed speech in loopback replay")
     state["offset"] = offset
     for frame in state["frames"]:
         frame[0] -= origin

@@ -1,0 +1,93 @@
+"""Run one stage at a time. Only 'desktop' plays sound. All evidence is local."""
+import argparse
+import os
+import subprocess
+import sys
+import tempfile
+import time
+from pathlib import Path
+
+from bench.acceptance import BASE, OUT, ROOT, save
+
+FINALISTS = [BASE,"auto-3-wet-slot","auto-2-raw-slot","auto-2-wet-slot"]
+GROUPS = {
+    "human": ["holdout_de"],
+    "similar": ["holdout_mm","holdout_ff","holdout_mf_fast"],
+    "turns": ["holdout_four","holdout_mm_short","holdout_mm_extreme"],
+    "overlap": ["holdout_mm_overlap","holdout_mm_noise5","holdout_mm_quiet_echo"],
+    "pause": ["holdout_return","de_female_normal","de_male_normal"],
+    "acoustic": ["music5","quiet35","pause_noise"],
+    "switch": ["mixed","de_male_fast","silence","noise_only"],
+}
+
+
+def invoke(name, module, options, timeout, revision=None):
+    OUT.mkdir(parents=True,exist_ok=True)
+    env = os.environ.copy()
+    started = time.monotonic()
+    with tempfile.TemporaryDirectory(prefix="amd-check-") as tmp:
+        paths = [str(ROOT)]
+        if revision:
+            archive = Path(tmp)/"source.zip"
+            subprocess.run(["git","archive","--format=zip","-o",str(archive),revision,"live_subtitles"],
+                           cwd=ROOT,check=True)
+            paths.insert(0,str(archive))
+        env["PYTHONPATH"] = os.pathsep.join(paths)
+        cmd = [sys.executable,"-P","-X","utf8","-u","-m","bench."+module,*options]
+        log = OUT / (name+".log")
+        print(name, flush=True)
+        with log.open("w",encoding="utf-8") as f:
+            try:
+                code = subprocess.run(cmd, env=env, cwd=ROOT, stdout=f, stderr=subprocess.STDOUT,
+                                      timeout=timeout).returncode
+            except subprocess.TimeoutExpired:
+                code = -1
+        text = log.read_text(encoding="utf-8",errors="replace")
+        warnings = [s for s in text.splitlines() if any(x in s.lower() for x in
+                    ("nanobind","leaked","warning","traceback","error:","disabled"))]
+        save(OUT/(name+".status"),dict(exit=code, seconds=time.monotonic()-started,
+             revision=revision or subprocess.check_output(["git","rev-parse","HEAD"],cwd=ROOT,text=True).strip(),
+             options=options,warnings=warnings))
+        if code:
+            raise RuntimeError(text[-1200:])
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("stage",choices=["screen","interviews","holdout","desktop","paced","soak","baseline","whisper","recheck"])
+    parser.add_argument("--key",default=BASE)
+    parser.add_argument("--seconds",type=int,default=3600)
+    args = parser.parse_args()
+    if args.stage in ("screen","interviews","holdout"):
+        if args.stage == "screen":
+            invoke("screen","acceptance",[],1200)
+        elif args.stage == "interviews":
+            keys = FINALISTS+["auto-1-raw-slot","auto-1-wet-slot","de-3-raw-slot","de-3-wet-slot"]
+            invoke("interviews","acceptance",["--keys",*keys,"--cases","tune_de","--out","interviews"],300)
+        else:
+            for name, cases in GROUPS.items():
+                invoke(name,"acceptance",["--keys",*FINALISTS,"--cases",*cases,"--out",name],300)
+        return
+    if args.stage == "whisper":
+        invoke("whisper","acceptance",["--keys",*FINALISTS,"--cases","whisper","--out","whisper"],180)
+    elif args.stage == "recheck":
+        for name, cases in GROUPS.items():
+            invoke("new-"+name,"acceptance",["--keys",args.key,"--cases",*cases,"--out","new-"+name],150)
+    elif args.stage == "baseline":
+        for rev in ("4e881aa","f01f3cf"):
+            invoke(rev,"desktop_amd",["--cases","de_male_normal","de_female_short","holdout_de","--out",rev],120,rev)
+    elif args.stage == "desktop":
+        invoke("wasapi-"+args.key,"desktop_amd",["--wasapi","--key",args.key,"--cases",
+               "de_male_normal","de_female_short","holdout_de","--out","wasapi"],110)
+    elif args.stage == "paced":
+        invoke("paced-"+args.key,"desktop_amd",["--key",args.key,"--cases","de_male_normal",
+               "de_female_short","holdout_de","--out","paced"],110)
+    else:
+        name = f"soak-{args.seconds}"
+        invoke(name+"-"+args.key,"desktop_amd",["--key",args.key,"--cases","tune_de","tune_mf_fast",
+               "tune_mm_noise5","tune_mm_overlap","mixed","de_male_normal","--seconds",str(args.seconds),
+               "--out",name],args.seconds+90)
+
+
+if __name__ == "__main__":
+    main()

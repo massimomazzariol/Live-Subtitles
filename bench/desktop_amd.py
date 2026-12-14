@@ -6,6 +6,7 @@ import queue
 import subprocess
 import threading
 import time
+import inspect
 from pathlib import Path
 
 import numpy as np
@@ -110,11 +111,12 @@ def run(args):
         raise ValueError("WASAPI requires one bounded playlist up to 65 s")
     path = OUT / args.out / (args.key+".json")
     path.parent.mkdir(parents=True, exist_ok=True)
-    layout = Layout(locked=True, speaker_rows=rows, speaker_labels=rows)
+    layout = Layout(locked=True)
     ap = Appearance()
     overlay = ObservedOverlay(ap, layout)
     builder = SpeakerCaptionBuilder(fits=text_width_fn(ap, layout.width))
-    builder.configure(speaker_rows=rows, speaker_labels=rows)
+    if rows:
+        builder.configure(speaker_rows=True, speaker_labels=True)
     chunks = Chunks()
     capture = LoopbackCapture() if args.wasapi else None
     engine = ParakeetVulkanEngine()
@@ -122,6 +124,7 @@ def run(args):
     stop = threading.Event()
     start = clock()
     state = dict(kind="wasapi" if capture else "paced", key=args.key, cases=cases, duration=duration,
+                 implementation=inspect.getfile(ParakeetVulkanEngine), simulated_callback=args.resample,
                  platform=app.platformName(), errors=[], frames=[], costs=[], samples=[], segments=[],
                  callbacks=0, status_flags=0, diar_peak=0, resource_errors=[], screenshots=[],
                  idle_during_feed=0, stale=[], period=period)
@@ -167,11 +170,23 @@ def run(args):
             play(audio, stop, state)
             return
         n = round(duration*20)
+        if args.resample:
+            import soxr
+            loop = LoopbackCapture()
+            loop.chunks = chunks
+            loop._resampler = soxr.ResampleStream(48000, RATE, 1, dtype="float32", quality="HQ")
+            stereo = np.repeat(soxr.resample(audio,RATE,48000)[:,None],2,axis=1)
         for i in range(n):
             if stop.wait(max(0, state["play"]+(i+1)/20-clock())):
                 return
             pos = i*800 % len(audio)
-            chunks.put_nowait(audio[pos:pos+800])
+            if args.resample:
+                loop._callback(stereo[pos*3:pos*3+2400].tobytes(),2400,None,0)
+                state["callbacks"] += 1
+            else:
+                chunks.put_nowait(audio[pos:pos+800])
+        if args.resample:
+            loop.stop()
         state["sent"] = n
 
     def monitor():
@@ -320,7 +335,7 @@ def run(args):
                                  for k,v in r.items() if k not in ("speaker","last")})
     state["segments"] = [[s,a-offset,b-offset] for s,a,b in state["segments"]]
     state["pending"] = builder.pending
-    if not capture and chunks.samples != round(duration*20)*800:
+    if not capture and abs(chunks.samples-round(duration*20)*800) > (1600 if args.resample else 0):
         state["errors"].append("incomplete replay")
     save(path,state)
     print(path, len(commits), state.get("correlation"), state["errors"], flush=True)
@@ -336,4 +351,5 @@ if __name__ == "__main__":
     parser.add_argument("--seconds", type=int)
     parser.add_argument("--out", default="paced")
     parser.add_argument("--wasapi", action="store_true")
+    parser.add_argument("--resample", action="store_true", help="simulate 48 kHz stereo callback packets")
     run(parser.parse_args())

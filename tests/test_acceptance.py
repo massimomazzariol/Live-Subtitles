@@ -2,7 +2,8 @@ import unittest
 
 import numpy as np
 
-from bench.acceptance import matrix
+from unittest.mock import patch
+from bench.acceptance import fixture, matrix
 from bench.acceptance_metrics import cp_errors, der, distance
 from bench.desktop_amd import correlate
 
@@ -28,3 +29,11 @@ class AcceptanceTests(unittest.TestCase):
         lag, score = correlate(np.pad(signal*.1,(800,100)),signal)
         self.assertAlmostEqual(lag,.05)
         self.assertAlmostEqual(score,1.)
+
+    def test_language_splice_keeps_time_and_identity(self):
+        de = [dict(start=i, end=i+1, speaker=i%2) for i in range(3)]
+        en = [dict(start=0, end=1, speaker=0)]
+        with patch("bench.acceptance.fixture", side_effect=[(np.zeros(48000),de),(np.ones(16000),en)]):
+            audio, turns = fixture("human_switch")
+        self.assertEqual(len(audio),80000)
+        self.assertEqual([(t["start"],t["speaker"]) for t in turns], [(0,0),(1,1),(2.5,2),(4,0)])

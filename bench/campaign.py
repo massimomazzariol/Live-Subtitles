@@ -1,4 +1,4 @@
-"""Run one stage at a time. Only 'desktop' plays sound. All evidence is local."""
+"""Run one stage at a time. Only 'desktop' and 'tray' play sound. All evidence is local."""
 import argparse
 import os
 import subprocess
@@ -54,7 +54,7 @@ def invoke(name, module, options, timeout, revision=None):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("stage",choices=["screen","interviews","holdout","desktop","paced","soak","baseline","whisper","recheck"])
+    parser.add_argument("stage",choices=["screen","interviews","holdout","desktop","paced","soak","baseline","whisper","recheck","languages","tray"])
     parser.add_argument("--key",default=BASE)
     parser.add_argument("--seconds",type=int,default=3600)
     args = parser.parse_args()
@@ -68,7 +68,11 @@ def main():
             for name, cases in GROUPS.items():
                 invoke(name,"acceptance",["--keys",*FINALISTS,"--cases",*cases,"--out",name],300)
         return
-    if args.stage == "whisper":
+    if args.stage == "tray":
+        invoke("tray","tray_smoke",[],55)
+    elif args.stage == "languages":
+        invoke("languages","acceptance",["--keys",BASE,"de-3-raw-slot","--cases","human_switch","--out","languages"],180)
+    elif args.stage == "whisper":
         invoke("whisper","acceptance",["--keys",*FINALISTS,"--cases","whisper","--out","whisper"],180)
     elif args.stage == "recheck":
         for name, cases in GROUPS.items():
@@ -84,7 +88,7 @@ def main():
                "de_female_short","holdout_de","--out","paced"],110)
     else:
         name = f"soak-{args.seconds}"
-        invoke(name+"-"+args.key,"desktop_amd",["--key",args.key,"--cases","tune_de","tune_mf_fast",
+        invoke(name+"-"+args.key,"desktop_amd",["--key",args.key,"--resample","--cases","tune_de","tune_mf_fast",
                "tune_mm_noise5","tune_mm_overlap","mixed","de_male_normal","--seconds",str(args.seconds),
                "--out",name],args.seconds+90)
 

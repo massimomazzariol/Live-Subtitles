@@ -116,12 +116,31 @@ def summary(data):
     latency = data.get("latency",[])
     times = {k:percentiles([r[k] for r in latency if k in r])
              for k in ("visible","pending","confirmed","assigned")}
-    lines = [t for t,frame in data.get("frames",[]) if frame]
+    lines = [t for t,frame in data.get("frames",[]) if frame and t>=0]
+    # Anchor last words to the publisher's timed speech segments when available.
+    # Unlike decoder times, these are independent of the recognizer.
+    anchored = []
+    for c in data["cases"]:
+        if c["name"] not in ("tune_de","holdout_de"):
+            continue
+        for turn in c["ref"]:
+            suffix = words(turn["text"])[-2:]
+            end = c["start"]+turn["end"]
+            if len(suffix) < 2:
+                continue
+            for t, frame in data.get("frames",[]):
+                if end-1 <= t <= end+3:
+                    painted = words(" ".join(text for line in frame for text,_ in line))
+                    if any(painted[i:i+2]==suffix for i in range(len(painted)-1)):
+                        anchored.append(round((t-end)*1000,2))
+                        break
     return dict(key=data["key"],kind=data["kind"],cases=cases,wer=percent(total("errors"),total("n")),
                 cpwer=percent(total("cp_errors"),total("n")),strict=percent(total("strict"),total("n")),
                 der=percent(total("der_errors"),total("frames")),
                 unknown=percent(total("unknown"),total("emitted")), process=percentiles(data["costs"]),
                 first_ms=round(lines[0]*1000,1) if lines else None, latency=times,
+                phrase_end_ms=anchored, rendered=sum("visible" in r for r in latency),
+                latency_n={k:sum(k in r for r in latency) for k in times},
                 **{k:total(k) for k in ("false_speakers","switches","duplicates","missing_final","unexpected_script","auxiliary")})
 
 
@@ -129,9 +148,8 @@ if __name__ == "__main__":
     import sys
     from bench.acceptance import OUT, load, save
     for folder in sys.argv[1:] or ["screen"]:
-        results = [summary(load(p)) for p in sorted((OUT/folder).glob("*-slot.json"))]
-        results += [summary(load(p)) for p in sorted((OUT/folder).glob("*.json"))
-                    if p.stem.endswith(("-memory","-overlap"))]
+        results = [summary(load(p)) for p in sorted((OUT/folder).glob("*.json"))
+                   if p.stem.endswith(("-slot","-memory","-overlap"))]
         save(OUT/(folder+"-metrics.json"),results)
         for r in results:
             print(r["key"], r["wer"],r["der"],r["cpwer"],r["unknown"],r["missing_final"],r["process"][1])

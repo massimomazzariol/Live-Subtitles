@@ -56,6 +56,17 @@ def load(path):
 
 
 def fixture(name):
+    if name == "human_switch":
+        german, turns = fixture("holdout_de")
+        english, whispers = fixture("whisper")
+        split = round(turns[2]["start"] * RATE)
+        gap = np.zeros(RATE//2, np.float32)
+        offset = (split+len(gap))/RATE
+        refs = turns[:2] + [dict(t, speaker=2, start=t["start"]+offset, end=t["end"]+offset)
+                            for t in whispers]
+        shift = (len(english)+2*len(gap))/RATE
+        refs.extend(dict(t, start=t["start"]+shift, end=t["end"]+shift) for t in turns[2:])
+        return np.concatenate([german[:split], gap, english, gap, german[split:]]), refs
     for folder in ("extreme/audio", "advanced/audio", "acceptance/human"):
         base = DATA / folder
         if not (base / "manifest.json").exists():
@@ -164,17 +175,24 @@ def main():
     parser.add_argument("--cases", nargs="+", default=SCREEN)
     parser.add_argument("--out", default="screen")
     args = parser.parse_args()
+    failed = []
     for key in args.keys:
         path = OUT / args.out / (key+".json")
         if path.exists():
-            if [r["name"] for r in load(path)["cases"]] != args.cases:
+            cached = load(path)
+            if cached["cases"] != playlist(args.cases)[1] or cached["worker_exit"] != 0:
                 raise ValueError("use a new output directory")
             continue
         try:
             screen(key, args.cases, path)
+            if load(path)["worker_exit"] != 0:
+                raise RuntimeError("diarizer exit error")
         except Exception as exc:
+            failed.append(key)
             logging.exception("screen %s", key)
             save(path.with_suffix(".error"), dict(key=key, error=repr(exc)))
+    if failed:
+        raise SystemExit("Failed configurations: " + ", ".join(failed))
 
 
 if __name__ == "__main__":

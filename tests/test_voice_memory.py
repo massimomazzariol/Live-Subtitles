@@ -42,3 +42,5 @@ class MemoryTest(unittest.TestCase):
         t.ingest(2, [(1, 0, 1)], [(1, 1.5, 2)], [(1, 0, 4)])
         self.assertEqual(w.resolve(), 4)
         self.assertIsNone(t.resolve(1.6, 1.8))
+        t.ingest(70, [], [], [])
+        self.assertEqual(w.resolve(), 4)

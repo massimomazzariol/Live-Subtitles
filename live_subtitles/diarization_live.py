@@ -127,6 +127,9 @@ class TimedWord:
         return self.text
 
     def resolve(self):
+        # Freeze old lines before the worker evicts their supporting segments.
+        if self.revision >= 0 and self.timeline.frontier - self.end > 12:
+            return self.speaker
         if not self.verified and self.revision != self.timeline.revision:
             self.revision = self.timeline.revision
             self.speaker = self.timeline.resolve(self.start, self.end, self.text)

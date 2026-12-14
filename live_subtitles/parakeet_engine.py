@@ -24,6 +24,11 @@ logger = logging.getLogger(__name__)
 STEP = 1280
 TAG = re.compile(r"<[^>]*>")
 
+
+def _word_key(start, text):
+    # A drain may add punctuation to a word already displayed at EOU.
+    return start, text.rstrip(".,!?…;:") or text
+
 _NATIVE_LOCK = threading.Lock()
 
 
@@ -128,7 +133,7 @@ class ParakeetVulkanEngine:
             # ABI 11 drains an open EOU word again at the next word boundary.
             if self._emitted is not None:
                 previous, self._emitted = self._emitted, None
-                if (word["start"], word["w"]) == previous:
+                if _word_key(word["start"], word["w"]) == previous:
                     continue
             value = TAG.sub("", word["w"]).strip()
 
@@ -152,10 +157,10 @@ class ParakeetVulkanEngine:
         for i, word in enumerate(result.get("pending", [])):
             detail = details[i] if i < len(details) else None
             value = TAG.sub("", word).split()
-            if detail and (detail["start"], word) == self._emitted:
+            if detail and _word_key(detail["start"], word) == self._emitted:
                 continue
             if detail and detail["end"] <= eou:
-                self._emitted = (detail["start"], word)
+                self._emitted = _word_key(detail["start"], word)
                 committed.extend(self._timed(t, detail) for t in value)
             elif os.environ.get("LIVE_SUBTITLES_VULKAN_PENDING", "1") == "1":
                 pending.extend(self._timed(t, detail) for t in value)

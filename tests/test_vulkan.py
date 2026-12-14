@@ -48,7 +48,8 @@ class VulkanTest(unittest.TestCase):
         self.assertEqual(update(dict(OPEN, eou=True, events=[dict(type="eou", t=.24)])),
                          [(["Ja"], [], 0)])
         self.assertEqual(update(OPEN), [])
-        self.assertEqual(update(dict(words=[WORD, dict(WORD, start=.5, end=.6)])), [(["Ja"], [], 1)])
+        self.assertEqual(update(dict(words=[dict(WORD, w="Ja."), dict(WORD, start=.5, end=.6)])),
+                         [(["Ja"], [], 1)])
 
     def test_language_switch(self):
         self.assertEqual(self.e._updates(dict(words=[dict(WORD, w="<de>Hallo"), dict(WORD, w="<ru>Привет")])),

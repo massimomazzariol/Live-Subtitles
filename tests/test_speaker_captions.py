@@ -5,6 +5,26 @@ from live_subtitles.speaker_captions import SpeakerCaptionBuilder
 
 
 class SpeakerTest(unittest.TestCase):
+    def test_silent_commit_does_not_restart_expiry(self):
+        t = Timeline()
+        for rows in (False, True):
+            b = SpeakerCaptionBuilder()
+            b.configure(speaker_rows=rows)
+            b.add([], [TimedWord("müssen", 3.6, 3.8, t)], 3.95)
+            b.add([TimedWord("müssen.", 3.6, 3.9, t)], [], 5.57)
+            self.assertEqual(b.display_lines(), ["müssen."])
+            b.tick(8, 4)
+            b.add([], [TimedWord("Nein", 7.7, 7.9, t)], 8.16)
+            self.assertEqual(b.display_lines(), ["Nein"])
+
+    def test_completed_fragment_gets_full_read_time(self):
+        t = Timeline()
+        b = SpeakerCaptionBuilder()
+        b.add([], [TimedWord("müs", 0, .1, t)], 0)
+        b.add([TimedWord("müssen", 0, .3, t)], [], 1.6)
+        b.tick(4.5, 4)
+        self.assertEqual(b.display_lines(), ["müssen"])
+
     def test_neutral_tail(self):
         t = Timeline()
         t.ingest(.5, [], [(0, 0, .5)])

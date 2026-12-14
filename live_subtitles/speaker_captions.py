@@ -30,6 +30,12 @@ class SpeakerCaptionBuilder(CaptionBuilder):
         pending = pending.split() if isinstance(pending, str) else list(pending)
         committed = [w for w in committed if self._fresh(w)]
         pending = [w for w in pending if self._fresh(w)]
+        # A punctuation-only drain during silence is not new speech.
+        if not pending and len(committed) == len(self.pending_meta) == 1:
+            old, new = self.pending_meta[0], committed[0]
+            if (old is not None and isinstance(new, TimedWord) and old.timeline is new.timeline
+                    and old.start == new.start and old.text.rstrip(".,!?…;:") == new.text.rstrip(".,!?…;:")):
+                now = self.last_activity
         for w in committed:
             if not self.hide_fillers or not is_filler(str(w)):
                 self.meta.append(w if isinstance(w, TimedWord) else None)

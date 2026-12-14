@@ -4,15 +4,39 @@ import numpy as np
 
 from unittest.mock import patch
 from bench.acceptance import fixture, matrix
-from bench.acceptance_metrics import cp_errors, der, distance
+from bench.acceptance_metrics import cp_errors, der, distance, final_outcome
+from bench.acceptance_report import resources, rank, table
 from bench.desktop_amd import correlate
 
 
 class AcceptanceTests(unittest.TestCase):
+    def test_final_edit(self):
+        for expected, heard in (("deleted","a"),("substituted","ac"),("extra_tail","abc"),
+                                ("matched","ab"),("deleted","")):
+            self.assertEqual(final_outcome("ab",heard,distance("ab",heard)),expected)
+
+    def test_report(self):
+        rows = [dict(resources=[[1,2**20,0,i*2**20],[2,2**20,0,0]]) for i in range(11)]
+        self.assertEqual(resources(rows)["gpu"],dict(n=11,peak=10,delta=5))
+        self.assertEqual(resources(rows)["rss"]["peak"],2)
+        self.assertIn("&lt;test&gt;",table("one",[["<test>"]]))
+        data = dict(wer=5,der=2,cpwer=6,strict=7)
+        self.assertEqual(rank(dict(screen={"a":data,"b":data},wasapi={"b":data})),["b","a"])
+
     def test_matrix(self):
         self.assertEqual(len(set(matrix())), 48)
         self.assertIn("auto-3-raw-slot", matrix())
         self.assertIn("de-0-wet-overlap", matrix())
+
+    def test_overlap_fixture_when_available(self):
+        from bench.acceptance import DATA
+        if not (DATA/"overlap/audio/manifest.json").exists():
+            self.skipTest("local overlap fixture unavailable")
+        for name,n in (("mm_equal",2),("ff_equal",2),("single",1)):
+            audio,ref = fixture("duet_holdout_"+name)
+            self.assertEqual(len(audio),64000)
+            self.assertEqual(len(ref),n)
+            self.assertTrue(all(0 <= r["start"] < r["end"] <= 4 for r in ref))
 
     def test_permutation_and_overlap(self):
         ref = [dict(speaker=0, start=0, end=2, text="Hallo"),

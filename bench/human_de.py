@@ -6,7 +6,7 @@ import subprocess
 import urllib.request
 import wave
 
-from bench.acceptance import OUT, RATE, load, save
+from bench.acceptance import EVIDENCE as OUT, RATE, load, save
 
 EPISODES = [("fg100-stellarator", 2472, "tune"),
             ("fg099-biodiversitaet-von-mikroorganismen", 2455, "holdout")]

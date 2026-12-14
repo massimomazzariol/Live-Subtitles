@@ -18,7 +18,10 @@ from live_subtitles.speaker_captions import SpeakerCaptionBuilder
 ROOT = Path(__file__).resolve().parents[1]
 LAB = ROOT.parent / "parakeet-vulkan-lab"
 DATA = ROOT / "benchmark-results"
-OUT = DATA / "acceptance"
+EVIDENCE = DATA / "acceptance"
+OUT = EVIDENCE / os.environ.get("AMD_ACCEPTANCE_RUN","")
+if OUT.resolve() != EVIDENCE.resolve() and OUT.resolve().parent != EVIDENCE.resolve():
+    raise ValueError("AMD_ACCEPTANCE_RUN must be a single run directory name")
 RATE = 16000
 SCREEN = ["tune_mf_fast", "tune_mm_noise5", "tune_mm_overlap"]
 BASE = "auto-3-raw-slot"
@@ -56,6 +59,16 @@ def load(path):
 
 
 def fixture(name):
+    if name.startswith("duet_"):
+        folder = DATA / "overlap/audio"
+        row = next(r for r in load(folder/"manifest.json") if r["id"] == name[5:])
+        path = folder / row["file"]
+        if hashlib.sha256(path.read_bytes()).hexdigest() != row["sha256"]:
+            raise ValueError(f"Fixture changed: {path}")
+        with np.load(path,allow_pickle=False) as data:
+            audio = data["mix"].astype(np.float32).reshape(-1)
+        return audio,[dict(start=a/RATE,end=b/RATE,speaker=src["speaker"],text=src["reference"])
+                      for (a,b),src in zip(row["intervals_samples"],row["origins"])]
     if name == "human_switch":
         german, turns = fixture("holdout_de")
         english, whispers = fixture("whisper")
@@ -176,16 +189,25 @@ def main():
     parser.add_argument("--out", default="screen")
     args = parser.parse_args()
     failed = []
+    digest = hashlib.sha256()
+    for folder in (ROOT/"live_subtitles", ROOT/"bench"):
+        for src in sorted(folder.glob("*.py")):
+            digest.update(src.read_bytes())
+    source = digest.hexdigest()
     for key in args.keys:
         path = OUT / args.out / (key+".json")
         if path.exists():
             cached = load(path)
-            if cached["cases"] != playlist(args.cases)[1] or cached["worker_exit"] != 0:
-                raise ValueError("use a new output directory")
+            if (cached.get("source") != source or cached["cases"] != playlist(args.cases)[1]
+                    or cached["worker_exit"] != 0):
+                raise ValueError("choose a fresh AMD_ACCEPTANCE_RUN for different code or fixtures")
             continue
         try:
             screen(key, args.cases, path)
-            if load(path)["worker_exit"] != 0:
+            data = load(path)
+            data["source"] = source
+            save(path,data)
+            if data["worker_exit"] != 0:
                 raise RuntimeError("diarizer exit error")
         except Exception as exc:
             failed.append(key)

@@ -17,6 +17,21 @@ def distance(a, b):
     return row[-1]
 
 
+def final_outcome(target, predicted, edits):
+    """Conservative last-token classification across equally good edit paths."""
+    if not target:
+        return "no_reference"
+    if not predicted:
+        return "deleted"
+    if target[-1] == predicted[-1]:
+        return "matched"
+    choices = [kind for kind,a,b in (("deleted",target[:-1],predicted),
+                                      ("substituted",target[:-1],predicted[:-1]),
+                                      ("extra_tail",target,predicted[:-1]))
+               if distance(a,b)+1 == edits]
+    return choices[0] if len(choices)==1 else "ambiguous"
+
+
 def assignment(cost):
     @lru_cache(None)
     def best(i, mask):
@@ -86,6 +101,7 @@ def score_case(case, data):
     target = words(" ".join(r["text"] for r in ref))
     predicted = words(text)
     errors = distance(target,predicted)
+    final = final_outcome(target,predicted,errors)
     cp = cp_errors(ref,hyp)
     de, frames = der(ref,segments,case["duration"])
     ids = {w[3] for w in hyp if w[3] is not None}
@@ -105,7 +121,8 @@ def score_case(case, data):
                 cp_errors=cp, cpwer=percent(cp,len(target)), der_errors=de, frames=frames,der=percent(de,frames),
                 false_speakers=max(0,len(ids)-len({r["speaker"] for r in ref if r["text"]})),
                 switches=switches, duplicates=duplicates, unknown=missing, emitted=len(hyp),
-                missing_final=int(bool(target) and target[-1:] != predicted[-1:]), unexpected_script=wrong_script,
+                final=final, missing_final=int(final=="deleted"),
+                final_mismatch=int(final not in ("matched","no_reference")), unexpected_script=wrong_script,
                 auxiliary=sum(w[5] for w in hyp))
 
 
@@ -141,7 +158,8 @@ def summary(data):
                 first_ms=round(lines[0]*1000,1) if lines else None, latency=times,
                 phrase_end_ms=anchored, rendered=sum("visible" in r for r in latency),
                 latency_n={k:sum(k in r for r in latency) for k in times},
-                **{k:total(k) for k in ("false_speakers","switches","duplicates","missing_final","unexpected_script","auxiliary")})
+                **{k:total(k) for k in ("false_speakers","switches","duplicates","missing_final","final_mismatch",
+                                        "unexpected_script","auxiliary")})
 
 
 if __name__ == "__main__":

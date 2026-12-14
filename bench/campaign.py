@@ -54,7 +54,8 @@ def invoke(name, module, options, timeout, revision=None):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("stage",choices=["screen","interviews","holdout","desktop","paced","soak","baseline","whisper","recheck","languages","tray"])
+    parser.add_argument("stage",choices=["screen","interviews","holdout","desktop","paced","soak","baseline",
+                                         "whisper","recheck","languages","tray","duet"])
     parser.add_argument("--key",default=BASE)
     parser.add_argument("--seconds",type=int,default=3600)
     args = parser.parse_args()
@@ -68,7 +69,11 @@ def main():
             for name, cases in GROUPS.items():
                 invoke(name,"acceptance",["--keys",*FINALISTS,"--cases",*cases,"--out",name],300)
         return
-    if args.stage == "tray":
+    if args.stage == "duet":
+        for key in (BASE,"auto-3-raw-memory","auto-3-raw-overlap"):
+            invoke("duet-"+key,"desktop_amd",["--key",key,"--cases","holdout_mm","duet_holdout_mm_equal",
+                   "duet_holdout_single","holdout_ff","duet_holdout_ff_equal","--out","duet"],115)
+    elif args.stage == "tray":
         invoke("tray","tray_smoke",[],55)
     elif args.stage == "languages":
         invoke("languages","acceptance",["--keys",BASE,"de-3-raw-slot","--cases","human_switch","--out","languages"],180)

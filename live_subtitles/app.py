@@ -191,7 +191,17 @@ class App(QObject):
     def __init__(self, qapp: QApplication):
         super().__init__()
         self.qapp = qapp
-        self.s = settings_mod.load()
+        profile = os.environ.get("LIVE_SUBTITLES_AMD_PROFILE")
+        self.settings_path = settings_mod.SETTINGS_FILE
+        if profile in ("stable", "experimental"):
+            self.settings_path = self.settings_path.with_name(f"{profile}.json")
+            fresh = not self.settings_path.exists()
+            self.s = settings_mod.load() if fresh else settings_mod.load(self.settings_path)
+            self.s.media.enabled = False
+            if fresh:
+                self.s.layout.speaker_rows = self.s.layout.speaker_labels = profile == "experimental"
+        else:
+            self.s = settings_mod.load()
         self.live = LiveController(self.s)
         self.builder = SpeakerCaptionBuilder()
         self.overlay = CaptionOverlay(self.s.appearance, self.s.layout)
@@ -257,7 +267,12 @@ class App(QObject):
 
     def quit(self) -> None:
         self.media.shutdown()
+        recognizer = self.live.recognizer
         self.live.stop()
+        if recognizer:
+            recognizer.join(timeout=3)
+            if recognizer.is_alive():
+                logger.warning("Recognizer shutdown exceeded 3 seconds")
         self.hotkeys.clear()
         if self.jobs.busy():
             self.jobs._cancel()
@@ -267,7 +282,7 @@ class App(QObject):
 
     def _save(self) -> None:
         try:
-            settings_mod.save(self.s)
+            settings_mod.save(self.s, self.settings_path)
         except Exception:
             logger.exception("Could not save settings")
 
@@ -491,6 +506,9 @@ class App(QObject):
         cpu = models.live_model(eng.language, eng.latency_ms)
         if detail:
             text = detail
+        elif os.environ.get("LIVE_SUBTITLES_VULKAN") == "1":
+            language = os.environ.get("LIVE_SUBTITLES_VULKAN_LANGUAGE", "auto")
+            text = f"AMD Vulkan · Nemotron 3.5 · {language}"
         elif self.live.running and self.live.engine_label:
             text = f"Running on the {self.live.engine_label}."
         elif gpu and not models.UNIFIED_MODEL.is_installed():

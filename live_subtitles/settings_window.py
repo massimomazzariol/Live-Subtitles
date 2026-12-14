@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from dataclasses import asdict
+import os
 
 from PySide6.QtCore import QEvent, QObject, QRectF, Qt, Signal
 from PySide6.QtGui import QColor, QFont, QKeySequence, QLinearGradient, QPainter, QPainterPath
@@ -353,6 +354,12 @@ class SettingsWindow(QWidget):
                       "accurate, light on the CPU). Without one, and for other languages, captions run "
                       "on the CPU with NVIDIA's Nemotron streaming models (~470 MB per language and "
                       "latency). Models download the first time they are used.")
+        if os.environ.get("LIVE_SUBTITLES_VULKAN") == "1":
+            for key in ("language", "recognizer", "latency", "punct", "threads"):
+                self.widgets[key].setEnabled(False)
+            note.setText("Vulkan uses the local model and its own punctuation. "
+                         "For German, restart with run_amd.ps1 -Language de-DE. "
+                         "Omit -Language for automatic multilingual recognition.")
         note.setWordWrap(True)
         f.addRow(note)
         col.addWidget(g)
